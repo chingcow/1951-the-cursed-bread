@@ -6,11 +6,12 @@
 const GameAI = (() => {
   let timerId = null;
   let fastForwardPlayerId = null;
+  let skippedSupportRollRef = null;
 
   // 自然慢節奏延遲（約 1.15～1.35 秒，讓玩家看清棋子位移、擲骰與卡片效果）
-  const NORMAL_STEP_MS = 1250;
-  const NORMAL_ROLL_MS = 1350;
-  const NORMAL_MODAL_MS = 1050;
+  const NORMAL_STEP_MS = 1200;
+  const NORMAL_ROLL_MS = 1250;
+  const NORMAL_MODAL_MS = 950;
   const FAST_MS = 25;
 
   function stop() {
@@ -19,6 +20,7 @@ const GameAI = (() => {
       timerId = null;
     }
     fastForwardPlayerId = null;
+    skippedSupportRollRef = null;
   }
 
   function isFastForwarding() {
@@ -34,6 +36,24 @@ const GameAI = (() => {
     scheduleIfNeeded(state);
   }
 
+  function hasHumanSupportForActiveRoll(state) {
+    if (!state || !state.activeRoll) return false;
+    const roller = GameEngine.getPlayer(state.activeRoll.playerId);
+    if (!roller || !roller.isAI) return false;
+    if (fastForwardPlayerId && fastForwardPlayerId === roller.id) return false;
+    if (skippedSupportRollRef === state.activeRoll) return false;
+    return GameEngine.getLivingActivePlayers().some(
+      (p) => !p.isAI && p.hand.some((c) => c.cardId === 'help_support')
+    );
+  }
+
+  function skipHumanSupportAndContinue() {
+    const state = GameEngine.getState();
+    if (!state || !state.activeRoll) return;
+    skippedSupportRollRef = state.activeRoll;
+    aiStepRoll(state);
+  }
+
   function scheduleIfNeeded(state) {
     if (timerId) {
       clearTimeout(timerId);
@@ -41,7 +61,12 @@ const GameAI = (() => {
     }
     if (!state || state.phase !== 'playing') {
       fastForwardPlayerId = null;
+      skippedSupportRollRef = null;
       return;
+    }
+
+    if (!state.activeRoll) {
+      skippedSupportRollRef = null;
     }
 
     const active = GameEngine.getActivePlayer();
@@ -85,17 +110,11 @@ const GameAI = (() => {
       return;
     }
 
-    // 2. 檢查是否正在進行 AI 的擲骰調整視窗
+    // 2. 檢查是否正在進行 AI 的擲骰階段（僅當真人有「臨場支援」且未選擇略過時才短暫等待）
     if (state.activeRoll) {
       const roller = GameEngine.getPlayer(state.activeRoll.playerId);
       if (roller && roller.isAI) {
-        // 非快轉狀態下，若有真人隊友手握「幫助卡牌・臨場支援」，暫停讓真人決定是否介入
-        const humanCanIntervene =
-          !isFast &&
-          GameEngine.getLivingActivePlayers().some(
-            (p) => !p.isAI && p.hand.some((c) => c.cardId === 'help_support')
-          );
-        if (!humanCanIntervene) {
+        if (!hasHumanSupportForActiveRoll(state)) {
           timerId = setTimeout(() => aiStepRoll(state), rollDelay);
         }
       }
@@ -470,5 +489,12 @@ const GameAI = (() => {
 
   GameEngine.subscribe(scheduleIfNeeded);
 
-  return { stop, aiStepRoll, fastForwardCurrentTurn, isFastForwarding };
+  return {
+    stop,
+    aiStepRoll,
+    fastForwardCurrentTurn,
+    isFastForwarding,
+    hasHumanSupportForActiveRoll,
+    skipHumanSupportAndContinue,
+  };
 })();

@@ -54,10 +54,10 @@ const SoundFX = (() => {
     const now = ac.currentTime;
 
     const partials = [
-      { freq: 293.66, type: 'sine', gain: 0.16, dur: 1.35 },     // D4 低沉鐘基頻
-      { freq: 587.33, type: 'triangle', gain: 0.10, dur: 0.95 }, // D5 清脆鐘體
-      { freq: 880.0, type: 'sine', gain: 0.055, dur: 0.72 },     // A5 泛音微光
-      { freq: 1174.66, type: 'sine', gain: 0.032, dur: 0.55 },   // D6 提燈亮起清響
+      { freq: 293.66, type: 'sine', gain: 0.16, dur: 1.4 },      // D4 低沉鐘基頻
+      { freq: 587.33, type: 'triangle', gain: 0.105, dur: 1.0 }, // D5 清脆鐘體
+      { freq: 880.0, type: 'sine', gain: 0.06, dur: 0.78 },      // A5 泛音微光
+      { freq: 1174.66, type: 'sine', gain: 0.036, dur: 0.58 },   // D6 提燈亮起清響
     ];
 
     partials.forEach((p, idx) => {
@@ -77,17 +77,18 @@ const SoundFX = (() => {
     });
   }
 
-  // 2. 階段任務卡／結局卡轉場：低沉哥德聖堂轉場和弦
+  // 2. 階段任務卡／結局卡轉場：低沉聖堂管風琴＋深鐘轉場重音
   function playStageTransition() {
     const ac = ensureContext();
     if (!ac) return;
     const now = ac.currentTime;
 
     const notes = [
-      { freq: 110.0, type: 'sawtooth', gain: 0.09, dur: 1.9, filter: 360 }, // A2 低沉管風琴底鳴
-      { freq: 164.81, type: 'triangle', gain: 0.085, dur: 1.75, filter: 520 }, // E3 五度陰鬱共鳴
-      { freq: 220.0, type: 'sine', gain: 0.11, dur: 1.65, filter: 900 },   // A3
-      { freq: 261.63, type: 'sine', gain: 0.06, dur: 1.5, filter: 900 },   // C4 小調宿命感
+      { freq: 82.41, type: 'sawtooth', gain: 0.085, dur: 2.1, filter: 280 },  // E2 深沉底音
+      { freq: 110.0, type: 'sawtooth', gain: 0.095, dur: 2.0, filter: 380 },  // A2 低沉管風琴
+      { freq: 164.81, type: 'triangle', gain: 0.09, dur: 1.85, filter: 560 }, // E3 五度陰鬱共鳴
+      { freq: 220.0, type: 'sine', gain: 0.12, dur: 1.75, filter: 980 },      // A3 聖堂鐘鳴
+      { freq: 261.63, type: 'sine', gain: 0.065, dur: 1.55, filter: 980 },    // C4 小調宿命感
     ];
 
     notes.forEach((n, idx) => {
@@ -96,68 +97,158 @@ const SoundFX = (() => {
       const gain = ac.createGain();
 
       osc.type = n.type;
-      osc.frequency.setValueAtTime(n.freq, now + idx * 0.05);
+      osc.frequency.setValueAtTime(n.freq, now + idx * 0.045);
 
       filter.type = 'lowpass';
       filter.frequency.setValueAtTime(n.filter, now);
 
-      gain.gain.setValueAtTime(0.0001, now + idx * 0.05);
-      gain.gain.linearRampToValueAtTime(n.gain, now + idx * 0.05 + 0.14);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.05 + n.dur);
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.045);
+      gain.gain.linearRampToValueAtTime(n.gain, now + idx * 0.045 + 0.12);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.045 + n.dur);
 
       osc.connect(filter);
       filter.connect(gain);
       gain.connect(ac.destination);
-      osc.start(now + idx * 0.05);
-      osc.stop(now + idx * 0.05 + n.dur + 0.08);
+      osc.start(now + idx * 0.045);
+      osc.stop(now + idx * 0.045 + n.dur + 0.08);
     });
   }
 
-  // 3. 弱點卡警示低沉警訊
+  // 3. 弱點卡觸發：低沉不協和驚悚重音＋暗紅餘韻
   function playWeaknessSting() {
     const ac = ensureContext();
     if (!ac) return;
     const now = ac.currentTime;
 
-    [185.0, 174.61].forEach((freq, i) => {
+    const hits = [
+      { freq: 103.83, type: 'sawtooth', gain: 0.11, start: 0, dur: 0.95, filter: 320 },
+      { freq: 185.0, type: 'triangle', gain: 0.12, start: 0.02, dur: 0.68, filter: 720 },
+      { freq: 174.61, type: 'triangle', gain: 0.125, start: 0.14, dur: 0.78, filter: 640 }, // 小二度不協和
+      { freq: 130.81, type: 'sine', gain: 0.09, start: 0.22, dur: 0.85, filter: 480 },
+    ];
+
+    hits.forEach((h) => {
       const osc = ac.createOscillator();
+      const filter = ac.createBiquadFilter();
       const gain = ac.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, now + i * 0.12);
-      gain.gain.setValueAtTime(0.0001, now + i * 0.12);
-      gain.gain.linearRampToValueAtTime(0.11, now + i * 0.12 + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.12 + 0.55);
-      osc.connect(gain);
+      osc.type = h.type;
+      osc.frequency.setValueAtTime(h.freq, now + h.start);
+      osc.frequency.exponentialRampToValueAtTime(h.freq * 0.94, now + h.start + h.dur);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(h.filter, now + h.start);
+
+      gain.gain.setValueAtTime(0.0001, now + h.start);
+      gain.gain.linearRampToValueAtTime(h.gain, now + h.start + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + h.start + h.dur);
+
+      osc.connect(filter);
+      filter.connect(gain);
       gain.connect(ac.destination);
-      osc.start(now + i * 0.12);
-      osc.stop(now + i * 0.12 + 0.6);
+      osc.start(now + h.start);
+      osc.stop(now + h.start + h.dur + 0.06);
     });
   }
 
-  // 4. 輕柔骰盅滾動敲擊聲
+  // 4. 真實感木質骰盅滾動與碰撞音效
   function playDiceClatter() {
     const ac = ensureContext();
     if (!ac) return;
     const now = ac.currentTime;
 
-    for (let i = 0; i < 4; i++) {
-      const t = now + i * 0.095;
+    const offsets = [0, 0.07, 0.135, 0.21, 0.30, 0.41];
+    offsets.forEach((off, i) => {
+      const t = now + off;
       const osc = ac.createOscillator();
+      const filter = ac.createBiquadFilter();
       const gain = ac.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(220 + Math.random() * 190, t);
-      osc.frequency.exponentialRampToValueAtTime(90, t + 0.05);
+
+      osc.type = i % 2 === 0 ? 'triangle' : 'square';
+      const baseFreq = 260 + Math.random() * 240 - i * 16;
+      osc.frequency.setValueAtTime(baseFreq, t);
+      osc.frequency.exponentialRampToValueAtTime(85 + Math.random() * 30, t + 0.048);
+
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(750 + Math.random() * 550, t);
+      filter.Q.setValueAtTime(2.2, t);
+
+      const amp = i === offsets.length - 1 ? 0.095 : 0.06 + (i === 0 ? 0.025 : 0);
       gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.linearRampToValueAtTime(0.07, t + 0.008);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.065);
-      osc.connect(gain);
+      gain.gain.linearRampToValueAtTime(amp, t + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.058);
+
+      osc.connect(filter);
+      filter.connect(gain);
       gain.connect(ac.destination);
       osc.start(t);
-      osc.stop(t + 0.075);
-    }
+      osc.stop(t + 0.068);
+    });
   }
 
-  // 5. 輕微木質點擊
+  // 5. 擲骰檢定成功／王炸 6-6-6 慶祝音效
+  function playRollSuccess(isJackpot = false) {
+    const ac = ensureContext();
+    if (!ac) return;
+    const now = ac.currentTime;
+
+    const notes = isJackpot
+      ? [
+          { freq: 523.25, t: 0, dur: 0.7, gain: 0.12 },     // C5
+          { freq: 659.25, t: 0.08, dur: 0.75, gain: 0.12 }, // E5
+          { freq: 783.99, t: 0.16, dur: 0.85, gain: 0.13 }, // G5
+          { freq: 1046.5, t: 0.25, dur: 1.15, gain: 0.14 }, // C6 王炸金光高音
+        ]
+      : [
+          { freq: 392.0, t: 0, dur: 0.52, gain: 0.09 },     // G4
+          { freq: 587.33, t: 0.08, dur: 0.68, gain: 0.1 },  // D5
+          { freq: 783.99, t: 0.16, dur: 0.78, gain: 0.08 }, // G5
+        ];
+
+    notes.forEach((n) => {
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = isJackpot ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(n.freq, now + n.t);
+      gain.gain.setValueAtTime(0.0001, now + n.t);
+      gain.gain.linearRampToValueAtTime(n.gain, now + n.t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + n.t + n.dur);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now + n.t);
+      osc.stop(now + n.t + n.dur + 0.05);
+    });
+  }
+
+  // 6. 擲骰檢定失敗低沉悶響
+  function playRollFail() {
+    const ac = ensureContext();
+    if (!ac) return;
+    const now = ac.currentTime;
+
+    [
+      { freq: 165.0, t: 0, dur: 0.36, gain: 0.095 },
+      { freq: 123.47, t: 0.11, dur: 0.5, gain: 0.1 },
+    ].forEach((n) => {
+      const osc = ac.createOscillator();
+      const filter = ac.createBiquadFilter();
+      const gain = ac.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(n.freq, now + n.t);
+      osc.frequency.exponentialRampToValueAtTime(n.freq * 0.84, now + n.t + n.dur);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(420, now + n.t);
+      gain.gain.setValueAtTime(0.0001, now + n.t);
+      gain.gain.linearRampToValueAtTime(n.gain, now + n.t + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + n.t + n.dur);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now + n.t);
+      osc.stop(now + n.t + n.dur + 0.05);
+    });
+  }
+
+  // 7. 輕微木質點擊
   function playSoftClick() {
     const ac = ensureContext();
     if (!ac) return;
@@ -165,15 +256,15 @@ const SoundFX = (() => {
     const osc = ac.createOscillator();
     const gain = ac.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(440, now);
-    osc.frequency.exponentialRampToValueAtTime(220, now + 0.06);
+    osc.frequency.setValueAtTime(460, now);
+    osc.frequency.exponentialRampToValueAtTime(220, now + 0.055);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.06, now + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
+    gain.gain.linearRampToValueAtTime(0.055, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
     osc.connect(gain);
     gain.connect(ac.destination);
     osc.start(now);
-    osc.stop(now + 0.08);
+    osc.stop(now + 0.075);
   }
 
   return {
@@ -183,6 +274,8 @@ const SoundFX = (() => {
     playStageTransition,
     playWeaknessSting,
     playDiceClatter,
+    playRollSuccess,
+    playRollFail,
     playSoftClick,
   };
 })();

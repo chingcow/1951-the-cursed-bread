@@ -919,6 +919,7 @@ const GameEngine = (() => {
     };
 
     addLog(`🎲「${player.name}」於【${LOCATION_DEFS[locId].name}】進行 3D6 搜證，擲出 [${dice.join(', ')}]！`, 'info');
+    emitEvent({ type: 'roll_started', kind: 'search', playerId: player.id, isAI: player.isAI, locationId: locId, dice: [...dice] });
     emit();
     return true;
   }
@@ -979,6 +980,7 @@ const GameEngine = (() => {
     };
 
     addLog(`🕯️「${player.name}」於【村郊祭壇】消耗 1 AP 與 2 線索擲出 4D6：[${dice.join(', ')}]！`, 'story');
+    emitEvent({ type: 'roll_started', kind: 'altar', playerId: player.id, isAI: player.isAI, locationId: 'altar', dice: [...dice] });
     emit();
     return true;
   }
@@ -1104,6 +1106,18 @@ const GameEngine = (() => {
       pass: evalRes.pass,
       jackpot: isTriple6(roll.rawDice) || evalRes.jackpot,
     };
+    emitEvent({
+      type: 'roll_resolved',
+      kind: roll.kind,
+      playerId: player.id,
+      playerName: player.name,
+      isAI: player.isAI,
+      locationId: locId,
+      pass: evalRes.pass,
+      jackpot: state.lastRollSummary.jackpot,
+      totalSum: evalRes.totalSum,
+      dice: [...roll.dice],
+    });
 
     // 1. 王炸規則：原始或調整後湊出 6-6-6 -> 直接獲 1 線索 + 抽 1 牌
     const hadRawJackpot = isTriple6(roll.rawDice);
