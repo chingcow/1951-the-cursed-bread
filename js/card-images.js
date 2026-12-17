@@ -10,6 +10,23 @@ const SCENE_IMAGES = {
   titleVillage: './assets/title_village_bg.jpeg', // 動態開場封面：荒廢的 1951 法國村落廣場
 };
 
+/**
+ * 介面裝飾／頭像／棋子／骰盅集中式替換表（未上載前維持 null，自動以深色石紋 CSS/SVG 與 1951 單色調查員剪影呈現；
+ * 日後只要放入圖片路徑例如 './assets/avatar_captain.png' 即可自動無縫替換）
+ */
+const UI_ASSET_IMAGES = {
+  tabletopBg: null, // 主桌面石板紋理背景（預設使用深石板紋理＋暗角暈影＋微弱村落氛圍疊層）
+  diceTrayBg: null, // 右側骰盅紋理背景（預設使用暗銅金框＋深黑絨布質感）
+  avatars: {
+    captain: null,  // 隊長頭像（若未設定則自動呈現暗金剪影與皇冠徽記）
+    seat0: null,    // 1 號調查員頭像
+    seat1: null,    // 2 號調查員頭像
+    seat2: null,    // 3 號調查員頭像
+    seat3: null,    // 4 號調查員頭像
+  },
+  pawnIcon: null,   // 自訂棋子徽章圖示（預設以玩家專屬寶石色＋暗銅金圓框呈現）
+};
+
 const LOCATION_IMAGES = {
   hospital:  './assets/cards/912ADB19-F673-4839-867D-F72706A1DD96.jpeg', // 1. 聖心市立醫院
   attic:     './assets/cards/A577933E-CA04-440B-AC48-73EC539805BA.jpeg', // 2. 聖堂樓閣
