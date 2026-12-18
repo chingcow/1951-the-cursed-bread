@@ -15,16 +15,18 @@ const SCENE_IMAGES = {
  * 日後只要放入圖片路徑例如 './assets/avatar_captain.png' 即可自動無縫替換）
  */
 const UI_ASSET_IMAGES = {
-  tabletopBg: null, // 主桌面石板紋理背景（預設使用深石板紋理＋暗角暈影＋微弱村落氛圍疊層）
-  diceTrayBg: null, // 右側骰盅紋理背景（預設使用暗銅金框＋深黑絨布質感）
+  tabletopBg: null,    // 外圍木質／深石桌面背景（預設以深暗木石漸層與暗角呈現）
+  stoneSlabBg: null,   // 中央雕刻石板版圖材質（預設以高質感石板紋理與邊緣斜切呈現）
+  cornerLantern: null, // 右上角油燈提燈圖檔（預設以 CSS/SVG 暖金提燈與微光光暈呈現）
+  diceTrayBg: null,    // 右側皮革絨布骰盅底圖（預設以深酒紅暗絨與暗銅金邊框呈現）
   avatars: {
-    captain: null,  // 隊長頭像（若未設定則自動呈現暗金剪影與皇冠徽記）
-    seat0: null,    // 1 號調查員頭像
-    seat1: null,    // 2 號調查員頭像
-    seat2: null,    // 3 號調查員頭像
-    seat3: null,    // 4 號調查員頭像
+    captain: null,     // 隊長頭像（若未設定則自動呈現 1951 單色調查員剪影與皇冠徽記）
+    seat0: null,       // 1 號調查員頭像
+    seat1: null,       // 2 號調查員頭像
+    seat2: null,       // 3 號調查員頭像
+    seat3: null,       // 4 號調查員頭像
   },
-  pawnIcon: null,   // 自訂棋子徽章圖示（預設以玩家專屬寶石色＋暗銅金圓框呈現）
+  pawnIcon: null,      // 自訂棋子圖示（預設以立體寶石色棋子徽章呈現）
 };
 
 const LOCATION_IMAGES = {
