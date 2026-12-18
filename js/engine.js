@@ -169,6 +169,7 @@ const GameEngine = (() => {
       phase: 'playing', // playing | ended
       round: 1,
       stage: 1,
+      unlockedStages: [1],
       stage1Submitted: false,
       stage1CluesGained: 0,
       identitiesDealt: false,
@@ -182,6 +183,8 @@ const GameEngine = (() => {
       locations,
       activeRoll: null,
       lastRollSummary: null,
+      clueRequest: null,
+      clueRequestDeclinedRound: {},
       pendingModals: [],
       handHidden: false,
       ending: null,
@@ -653,7 +656,22 @@ const GameEngine = (() => {
     return null;
   }
 
-  function submitStageClues(contributions) {
+  function getDeclinedClueDonorsThisRound(initiatorId) {
+    if (!state) return [];
+    const key = `${state.round}-${state.stage}-${initiatorId}`;
+    return state.clueRequestDeclinedRound[key] || [];
+  }
+
+  function recordDeclinedClueDonor(initiatorId, donorId) {
+    if (!state) return;
+    const key = `${state.round}-${state.stage}-${initiatorId}`;
+    if (!state.clueRequestDeclinedRound[key]) state.clueRequestDeclinedRound[key] = [];
+    if (!state.clueRequestDeclinedRound[key].includes(donorId)) {
+      state.clueRequestDeclinedRound[key].push(donorId);
+    }
+  }
+
+  function submitStageClues(contributions, opts = {}) {
     // contributions: { [playerId]: amount }
     const req = canSubmitStageClues();
     if (!req) return false;
@@ -666,10 +684,41 @@ const GameEngine = (() => {
       if (!p || val < 0 || val > p.clues) return false;
     }
 
+    const donors = [];
     for (const [pid, amt] of Object.entries(contributions)) {
       const p = getPlayer(pid);
-      p.clues -= Number(amt) || 0;
+      const val = Number(amt) || 0;
+      if (val > 0) {
+        p.clues -= val;
+        donors.push({ playerId: pid, amount: val });
+      }
     }
+
+    if (!opts.skipIndividualFlyFx) {
+      donors.forEach((d, idx) => {
+        emitEvent({
+          type: 'clue_fly_fx',
+          fromPlayerId: d.playerId,
+          amount: d.amount,
+          delayMs: idx * 140,
+          stage: req.stage,
+        });
+      });
+    } else if (opts.initiatorOwnAmount > 0 && opts.initiatorId) {
+      emitEvent({
+        type: 'clue_fly_fx',
+        fromPlayerId: opts.initiatorId,
+        amount: opts.initiatorOwnAmount,
+        delayMs: 0,
+        stage: req.stage,
+      });
+    }
+
+    emitEvent({
+      type: 'clue_gathered_toast',
+      count: req.needed,
+      stage: req.stage,
+    });
 
     if (req.stage === 1) {
       state.stage1Submitted = true;
@@ -677,6 +726,7 @@ const GameEngine = (() => {
       checkStage2Trigger();
     } else if (req.stage === 2) {
       state.stage = 3;
+      if (!state.unlockedStages.includes(3)) state.unlockedStages.push(3);
       addLog(`📜 已於【聖心市立醫院】獻上 ${req.needed} 個線索！劇情推進至【階段三・瘋癲的奉獻典禮】！`, 'story');
       state.pendingModals.push({ type: 'stage', stage: 3 });
     }
@@ -684,6 +734,120 @@ const GameEngine = (() => {
     checkGameOverConditions();
     emit();
     return true;
+  }
+
+  // 發起線索上繳／隊友線索索取流程（若動用他人線索，絕不硬扣，必先徵得該隊友同意或 AI 陣營判斷）
+  function requestStageClueSubmission(contributions) {
+    const req = canSubmitStageClues();
+    if (!req) return { ok: false, reason: '目前無法上繳階段線索' };
+    const initiator = getActivePlayer();
+    const sum = Object.values(contributions).reduce((a, b) => a + (Number(b) || 0), 0);
+    if (sum !== req.needed) return { ok: false, reason: `線索總數須為 ${req.needed}` };
+
+    const pendingDonors = [];
+    for (const [pid, amt] of Object.entries(contributions)) {
+      const p = getPlayer(pid);
+      const val = Number(amt) || 0;
+      if (!p || val < 0 || val > p.clues) return { ok: false, reason: '線索數量無效' };
+      if (val > 0 && pid !== initiator.id) {
+        pendingDonors.push({ playerId: pid, amount: val });
+      }
+    }
+
+    // 僅由發起者本人提供，無需向隊友索取：直接獻上並觸發線索飛行動畫
+    if (pendingDonors.length === 0) {
+      const ok = submitStageClues(contributions);
+      return { ok, mode: 'immediate' };
+    }
+
+    state.clueRequest = {
+      stage: req.stage,
+      needed: req.needed,
+      label: req.label,
+      initiatorId: initiator.id,
+      contributions: { ...contributions },
+      pendingDonors,
+      approvedDonors: [],
+      currentDonor: pendingDonors[0],
+    };
+
+    state.pendingModals.unshift({ type: 'clue_request' });
+    const firstDonor = getPlayer(pendingDonors[0].playerId);
+    addLog(
+      `📨「${initiator.name}」向「${firstDonor.name}」尋求 ${pendingDonors[0].amount} 個線索以推進階段任務…`,
+      'gold',
+      { silentToast: true }
+    );
+    emit();
+    return { ok: true, mode: 'asking' };
+  }
+
+  function respondClueRequest(accepted, reason = '') {
+    if (!state || !state.clueRequest) return false;
+    const reqObj = state.clueRequest;
+    const current = reqObj.currentDonor;
+    if (!current) return false;
+    const donor = getPlayer(current.playerId);
+    const initiator = getPlayer(reqObj.initiatorId);
+
+    if (!accepted) {
+      // 拒絕：絕不扣除該隊友任何線索，清除請求視窗並提示改向其他隊友求助或取消
+      recordDeclinedClueDonor(reqObj.initiatorId, donor.id);
+      state.clueRequest = null;
+      state.pendingModals = state.pendingModals.filter((m) => m.type !== 'clue_request');
+      const reasonSuffix = reason ? `（${reason}）` : '';
+      addLog(
+        `✋「${donor.name}」拒絕提供線索${reasonSuffix}，未扣除其線索；可改向其他隊友求助或取消推進。`,
+        'danger'
+      );
+      emitEvent({
+        type: 'clue_request_declined',
+        initiatorId: reqObj.initiatorId,
+        donorId: donor.id,
+        donorName: donor.name,
+        reason,
+      });
+      emit();
+      return true;
+    }
+
+    // 接受：立即播放發光金色放大鏡從該隊友飛向左上角團隊線索條
+    emitEvent({
+      type: 'clue_fly_fx',
+      fromPlayerId: donor.id,
+      amount: current.amount,
+      delayMs: 0,
+      stage: reqObj.stage,
+    });
+    addLog(`✨「${donor.name}」接受了線索索取，提供 ${current.amount} 個線索以推進任務！`, 'gold');
+
+    reqObj.approvedDonors.push(current);
+    reqObj.pendingDonors.shift();
+
+    if (reqObj.pendingDonors.length > 0) {
+      reqObj.currentDonor = reqObj.pendingDonors[0];
+      emit();
+      return true;
+    }
+
+    // 全部被索取的隊友皆已同意：正式扣除並推進任務！
+    const finalContributions = { ...reqObj.contributions };
+    const initiatorOwnAmount = Number(finalContributions[reqObj.initiatorId]) || 0;
+    state.clueRequest = null;
+    state.pendingModals = state.pendingModals.filter((m) => m.type !== 'clue_request');
+    submitStageClues(finalContributions, {
+      skipIndividualFlyFx: true,
+      initiatorId: initiator.id,
+      initiatorOwnAmount,
+    });
+    return true;
+  }
+
+  function cancelClueRequest() {
+    if (!state) return;
+    state.clueRequest = null;
+    state.pendingModals = state.pendingModals.filter((m) => m.type !== 'clue_request');
+    emit();
   }
 
   function checkStage2Trigger() {
@@ -702,6 +866,7 @@ const GameEngine = (() => {
     if (!ready) return;
 
     state.stage = 2;
+    if (!state.unlockedStages.includes(2)) state.unlockedStages.push(2);
     addLog('🕯️ 眾人抵達【聖堂樓閣】，劇情推進至【階段二・閣樓低語與分歧】！醫院回血效果即日起失效。', 'story');
 
     if (n > 1 && !state.identitiesDealt) {
@@ -1830,6 +1995,10 @@ const GameEngine = (() => {
     moveActivePlayer,
     canSubmitStageClues,
     submitStageClues,
+    requestStageClueSubmission,
+    respondClueRequest,
+    cancelClueRequest,
+    getDeclinedClueDonorsThisRound,
     pickupDroppedClues,
     canChroniclerEscape,
     executeChroniclerEscape,

@@ -5268,4 +5268,651 @@ button .ui-ico {
   }
 }
 
+/* ================================
+   頂部章節回看列＋團隊線索進度條抵達光脈衝
+   ================================ */
+.stage-plaque-right-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.chapter-archive-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.chapter-pill {
+  min-width: 20px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-family: var(--font-serif);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  background: rgba(24, 29, 36, 0.9);
+  border: 1px solid rgba(197, 155, 95, 0.42);
+  color: rgba(216, 204, 184, 0.78);
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+}
+
+.chapter-pill:hover {
+  transform: translateY(-1px);
+  border-color: #f0cf8c;
+  color: #f8e7c2;
+  background: rgba(88, 70, 42, 0.72);
+}
+
+.chapter-pill.is-current {
+  background: linear-gradient(180deg, rgba(197, 155, 95, 0.38), rgba(112, 82, 38, 0.65));
+  border-color: #f0cf8c;
+  color: #fae8c4;
+  box-shadow: 0 0 8px rgba(226, 180, 96, 0.42);
+}
+
+.stage-plaque.clue-bar-pulse {
+  animation: stagePlaqueGoldPulse 0.85s ease-out;
+}
+
+.clue-seg-track.clue-bar-pulse {
+  animation: clueTrackFlash 0.85s ease-out;
+}
+
+@keyframes stagePlaqueGoldPulse {
+  0% {
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.62), 0 0 0 rgba(235, 190, 102, 0);
+  }
+  35% {
+    border-color: #f6dc9b;
+    box-shadow: 0 0 28px rgba(238, 194, 104, 0.72), inset 0 0 18px rgba(238, 194, 104, 0.34);
+  }
+  100% {
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.62), 0 0 0 rgba(235, 190, 102, 0);
+  }
+}
+
+@keyframes clueTrackFlash {
+  0% { filter: brightness(1); }
+  38% { filter: brightness(1.65); }
+  100% { filter: brightness(1); }
+}
+
+/* ================================
+   獨立非阻塞特效層（嚴格 pointer-events: none、透明底，絕不造成黑屏或卡死）
+   ================================ */
+.fx-nonblocking-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 190;
+  pointer-events: none;
+  background: transparent;
+  overflow: hidden;
+}
+
+/* video_1：發光金色放大鏡線索飛行動畫 */
+.flying-clue-orb {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+.flying-clue-halo {
+  position: absolute;
+  inset: -14px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(250, 224, 148, 0.88) 0%, rgba(214, 162, 76, 0.42) 48%, transparent 74%);
+  filter: blur(4px);
+  animation: orbHaloBeat 0.35s ease-in-out infinite alternate;
+}
+
+.flying-clue-core {
+  position: relative;
+  z-index: 2;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #f6df9e 0%, #c89646 62%, #7d5720 100%);
+  border: 2px solid #f7e3ae;
+  box-shadow: 0 0 18px rgba(242, 196, 102, 0.92), 0 4px 12px rgba(0, 0, 0, 0.68);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #1f170d;
+}
+
+.flying-clue-core .ui-ico {
+  width: 18px;
+  height: 18px;
+}
+
+.flying-clue-amt {
+  position: absolute;
+  right: -6px;
+  bottom: -4px;
+  z-index: 3;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #231b12;
+  border: 1px solid #f2d28a;
+  color: #f8e5b8;
+  font-family: var(--font-serif);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.flying-clue-spark {
+  position: fixed;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #f9e6b2 0%, rgba(216, 166, 78, 0.65) 55%, transparent 100%);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  animation: clueSparkFade 0.42s ease-out forwards;
+}
+
+@keyframes orbHaloBeat {
+  0% { transform: scale(0.92); opacity: 0.85; }
+  100% { transform: scale(1.14); opacity: 1; }
+}
+
+@keyframes clueSparkFade {
+  0% { transform: translate(-50%, -50%) scale(1.1); opacity: 0.9; }
+  100% { transform: translate(-50%, -50%) scale(0.2); opacity: 0; }
+}
+
+/* 左上角「任務線索已籌集」提示條 */
+.clue-gathered-pill {
+  position: fixed;
+  top: 72px;
+  left: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 7px;
+  background: linear-gradient(170deg, rgba(46, 38, 25, 0.96), rgba(22, 19, 15, 0.98));
+  border: 1.5px solid #ecc67a;
+  color: #f4e2bd;
+  font-size: 12.5px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.72), 0 0 18px rgba(226, 178, 92, 0.38);
+  animation: cluePillEnter 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  transition: opacity 0.45s ease, transform 0.45s ease;
+}
+
+.clue-gathered-pill.is-fading {
+  opacity: 0;
+  transform: translateY(-8px);
+}
+
+.clue-gathered-ico {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(226, 180, 96, 0.22);
+  border: 1px solid #ecc67a;
+  color: #f5d896;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.clue-gathered-ico .ui-ico {
+  width: 13px;
+  height: 13px;
+}
+
+@keyframes cluePillEnter {
+  0% { opacity: 0; transform: translateY(-10px) scale(0.95); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ================================
+   video_1 模組：隊友線索索取要求（深色做舊羊皮紙通知框，零純白底）
+   ================================ */
+.modal-backdrop.clue-req-backdrop {
+  background: rgba(8, 11, 15, 0.58);
+  backdrop-filter: blur(2.5px);
+  -webkit-backdrop-filter: blur(2.5px);
+}
+
+.parchment-request-box {
+  position: relative;
+  width: min(476px, 92vw);
+  padding: 22px 26px 22px;
+  border-radius: 8px;
+  background:
+    radial-gradient(ellipse at 50% 42%, #cfc0a5 0%, #bfae8e 66%, #9b8868 100%);
+  border: 3px solid #2b231b;
+  box-shadow:
+    0 26px 64px rgba(0, 0, 0, 0.82),
+    0 0 0 1.5px rgba(197, 155, 95, 0.64),
+    inset 0 0 0 2px rgba(46, 36, 26, 0.62),
+    inset 0 0 36px rgba(56, 42, 24, 0.42);
+  color: #261e16;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 13px;
+  animation: parchPopIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes parchPopIn {
+  0% { opacity: 0; transform: scale(0.93) translateY(10px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.parch-pin {
+  position: absolute;
+  font-size: 11px;
+  line-height: 1;
+  color: #52402c;
+  text-shadow: 0 1px 0 rgba(226, 206, 172, 0.55);
+  pointer-events: none;
+}
+
+.parch-pin.tl { top: 8px; left: 10px; }
+.parch-pin.tr { top: 8px; right: 10px; }
+.parch-pin.bl { bottom: 8px; left: 10px; }
+.parch-pin.br { bottom: 8px; right: 10px; }
+
+.parch-req-header {
+  width: 100%;
+  text-align: center;
+}
+
+.parch-req-header h2 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #241b12;
+  text-shadow: 0 1px 0 rgba(224, 208, 178, 0.55);
+}
+
+.parch-divider {
+  width: 82%;
+  height: 1.5px;
+  margin: 8px auto 0;
+  background: linear-gradient(90deg, transparent, rgba(58, 44, 28, 0.65) 20%, rgba(58, 44, 28, 0.65) 80%, transparent);
+}
+
+.parch-req-emblems {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  color: #2c2218;
+}
+
+.parch-emblem-ico {
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.parch-emblem-ico .ui-ico {
+  width: 30px;
+  height: 30px;
+  stroke-width: 1.75;
+}
+
+.parch-req-body {
+  width: 100%;
+  padding: 15px 18px 14px;
+  border-radius: 5px;
+  background: rgba(74, 58, 38, 0.14);
+  border: 1px solid rgba(58, 44, 28, 0.36);
+  box-shadow: inset 0 2px 8px rgba(42, 31, 18, 0.18);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.parch-req-question {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 16.5px;
+  font-weight: 700;
+  line-height: 1.6;
+  color: #221911;
+}
+
+.parch-req-question strong {
+  color: #6b202b;
+  font-size: 19px;
+}
+
+.parch-req-meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: #463727;
+}
+
+.parch-req-step {
+  font-size: 11px;
+  font-weight: 700;
+  color: #5c4322;
+}
+
+.parch-ai-wait {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #3a2d1f;
+}
+
+.parch-req-actions {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 2px;
+}
+
+.parch-req-actions.single {
+  grid-template-columns: minmax(140px, 200px);
+  justify-content: center;
+}
+
+.btn-parchment-accept,
+.btn-parchment-decline {
+  padding: 10px 16px;
+  border-radius: 6px;
+  font-family: var(--font-serif);
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  transition: transform 0.15s ease, box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+.btn-parchment-accept {
+  background: linear-gradient(180deg, #deb66b 0%, #b78a41 56%, #8e6528 100%);
+  border: 1.5px solid #4e3819;
+  color: #21170c;
+  box-shadow:
+    0 5px 14px rgba(32, 22, 10, 0.45),
+    0 0 18px rgba(218, 170, 82, 0.42),
+    inset 0 1px 0 rgba(246, 224, 174, 0.62);
+}
+
+.btn-parchment-accept:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+  box-shadow: 0 7px 18px rgba(32, 22, 10, 0.55), 0 0 24px rgba(232, 184, 92, 0.62);
+}
+
+.btn-parchment-decline {
+  background: linear-gradient(180deg, #353d45 0%, #21272d 100%);
+  border: 1.5px solid #4e4438;
+  color: #d8ccb8;
+  box-shadow: 0 5px 14px rgba(14, 17, 21, 0.52), inset 0 1px 0 rgba(216, 204, 184, 0.16);
+}
+
+.btn-parchment-decline:hover {
+  transform: translateY(-1px);
+  background: linear-gradient(180deg, #434d57 0%, #293037 100%);
+  border-color: #9e8256;
+}
+
+.clue-contrib-row.is-declined {
+  opacity: 0.55;
+  border-color: rgba(181, 58, 76, 0.45);
+}
+
+/* ================================
+   video_2 模組：故事卡／階段卡／結局卡 3D 翻牌轉場
+   （柔霧暗角遮罩＋金光粒子＋rotateY 3D 翻牌＋光澤掃過）
+   ================================ */
+.modal-backdrop.story-flip-backdrop {
+  background:
+    radial-gradient(ellipse at 50% 46%, rgba(28, 24, 18, 0.48) 0%, rgba(8, 10, 14, 0.78) 68%, rgba(4, 6, 9, 0.88) 100%);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  animation: flipBackdropIn 0.34s ease-out;
+}
+
+.modal-backdrop.story-flip-backdrop.tone-crimson {
+  background:
+    radial-gradient(ellipse at 50% 46%, rgba(48, 18, 24, 0.56) 0%, rgba(10, 9, 13, 0.82) 68%, rgba(5, 6, 9, 0.9) 100%);
+}
+
+@keyframes flipBackdropIn {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+.story-flip-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  max-width: min(620px, 94vw);
+  padding: 12px 16px;
+}
+
+.story-flip-kicker {
+  font-family: var(--font-serif);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: #f3d598;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9), 0 0 18px rgba(226, 178, 92, 0.55);
+  opacity: 0;
+  transform: translateY(-8px);
+  transition: opacity 0.55s ease 0.25s, transform 0.55s ease 0.25s;
+}
+
+.story-flip-kicker.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.story-flip-scene {
+  position: relative;
+  perspective: 1450px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+}
+
+/* 背後提燈金光放射光暈（還原 video_2 卡背發光氛圍） */
+.flip-gold-aura {
+  position: absolute;
+  width: 145%;
+  height: 128%;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, rgba(245, 206, 122, 0.52) 0%, rgba(212, 160, 72, 0.22) 40%, transparent 72%);
+  filter: blur(18px);
+  pointer-events: none;
+  animation: flipAuraPulse 3.2s ease-in-out infinite alternate;
+}
+
+.flip-gold-aura.crimson {
+  background:
+    radial-gradient(circle, rgba(206, 82, 98, 0.48) 0%, rgba(139, 38, 53, 0.24) 42%, transparent 74%);
+}
+
+@keyframes flipAuraPulse {
+  0% { transform: scale(0.94); opacity: 0.72; }
+  100% { transform: scale(1.08); opacity: 1; }
+}
+
+.flip-sparks-ring {
+  position: absolute;
+  inset: -24px;
+  pointer-events: none;
+}
+
+.flip-spark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--spark-size, 4px);
+  height: var(--spark-size, 4px);
+  border-radius: 50%;
+  background: radial-gradient(circle, #faecc4 0%, #e0ae56 60%, transparent 100%);
+  box-shadow: 0 0 8px rgba(244, 204, 118, 0.9);
+  animation: flipSparkDrift 2.8s ease-in-out var(--spark-delay, 0s) infinite;
+}
+
+@keyframes flipSparkDrift {
+  0% {
+    opacity: 0;
+    transform: rotate(var(--spark-ang, 0deg)) translateX(46%) scale(0.5);
+  }
+  45% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--spark-ang, 0deg)) translateX(calc(var(--spark-dist, 64%) + 22%)) scale(1.1);
+  }
+}
+
+/* 3D 翻牌容器（嚴格維持 3:4 比例並渲染原始實卡圖片） */
+.story-flip-card {
+  position: relative;
+  height: clamp(270px, 48vh, 420px);
+  width: auto;
+  aspect-ratio: 3 / 4;
+  transform-style: preserve-3d;
+  transition: transform 0.94s cubic-bezier(0.22, 1, 0.36, 1);
+  cursor: pointer;
+  animation: flipCardFloatIn 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes flipCardFloatIn {
+  0% { opacity: 0; transform: scale(0.84) translateY(18px) rotateY(-12deg); }
+  100% { opacity: 1; transform: scale(1) translateY(0) rotateY(0deg); }
+}
+
+.story-flip-card.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.flip-face {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: 11px;
+  overflow: hidden;
+  border: 2px solid rgba(236, 198, 124, 0.78);
+  box-shadow:
+    0 22px 54px rgba(0, 0, 0, 0.88),
+    0 0 30px rgba(226, 180, 96, 0.42);
+}
+
+.flip-face.flip-back {
+  transform: rotateY(0deg);
+}
+
+.flip-face.flip-front {
+  transform: rotateY(180deg);
+}
+
+/* 翻開正面時的光澤橫掃質感 */
+.flip-sheen {
+  position: absolute;
+  inset: -20%;
+  background: linear-gradient(115deg, transparent 36%, rgba(250, 232, 186, 0.38) 50%, transparent 64%);
+  transform: translateX(-110%);
+  pointer-events: none;
+}
+
+.story-flip-card.is-flipped .flip-sheen {
+  animation: flipSheenSweep 1.05s ease-out 0.32s forwards;
+}
+
+@keyframes flipSheenSweep {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(120%); }
+}
+
+.story-flip-info {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  opacity: 0;
+  transform: translateY(14px);
+  pointer-events: none;
+  transition: opacity 0.55s ease 0.34s, transform 0.55s ease 0.34s;
+}
+
+.story-flip-info.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.story-flip-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: clamp(18px, 1.9vw, 24px);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #f4e2bc;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.88);
+}
+
+.story-flip-objective {
+  margin: 0;
+  max-width: 540px;
+  padding: 8px 16px;
+  border-radius: 7px;
+  background: rgba(20, 24, 30, 0.86);
+  border: 1px solid rgba(197, 155, 95, 0.38);
+  color: var(--parchment);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.story-flip-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.story-continue-btn {
+  padding: 10px 34px;
+  font-family: var(--font-serif);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.72), 0 0 20px rgba(216, 168, 86, 0.38);
+}
+
+
 

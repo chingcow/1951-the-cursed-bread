@@ -87,6 +87,16 @@ const GameAI = (() => {
         if (m.type === 'stage') fastForwardPlayerId = null;
         return;
       }
+      if (m.type === 'clue_request' && state.clueRequest && state.clueRequest.currentDonor) {
+        const donor = GameEngine.getPlayer(state.clueRequest.currentDonor.playerId);
+        if (donor && donor.isAI) {
+          timerId = setTimeout(() => aiResolveClueRequest(state), Math.min(modalDelay, 820));
+        } else {
+          // 詢問真人隊友時一律暫停快轉並等待真人表態
+          fastForwardPlayerId = null;
+        }
+        return;
+      }
       if (m.type === 'inn_peek' && GameEngine.getPlayer(m.playerId)?.isAI) {
         timerId = setTimeout(() => aiResolveInnPeek(m), modalDelay);
         return;
@@ -127,6 +137,46 @@ const GameAI = (() => {
     }
   }
 
+  // AI 依陣營與局勢評估是否同意隊友的線索索取要求（絕不硬扣）
+  function decideClueRequest(state, donor, amount, reqObj) {
+    // 階段一（尚未抽身分卡）或隊長、清醒調查員：一致配合推進任務
+    if (reqObj.stage === 1 || donor.isCaptain || !donor.roleId || donor.roleId === 'role_investigator') {
+      return { accept: true, reason: '' };
+    }
+    if (donor.roleId === 'role_chronicler') {
+      const keepNeed = GameEngine.getChroniclerClueThreshold();
+      if (donor.clues - amount < keepNeed) {
+        return { accept: false, reason: '想保留自身線索以備不時之需' };
+      }
+      return { accept: true, reason: '' };
+    }
+    if (donor.roleId === 'role_cultist') {
+      // 古神狂信徒於階段二高度傾向推託阻撓，但偶爾偽裝配合
+      if (Math.random() < 0.72) {
+        return { accept: false, reason: '態度猶豫、婉拒交出線索' };
+      }
+      return { accept: true, reason: '' };
+    }
+    if (donor.roleId === 'role_realist') {
+      const totalHp = state.players.reduce((s, m) => s + (m.dead ? 0 : m.hp), 0);
+      if (totalHp < state.players.length * 3 && amount > 1 && Math.random() < 0.45) {
+        return { accept: false, reason: '認為應先穩住隊伍傷勢' };
+      }
+      return { accept: true, reason: '' };
+    }
+    return { accept: true, reason: '' };
+  }
+
+  function aiResolveClueRequest(state) {
+    if (!state || !state.clueRequest || !state.clueRequest.currentDonor) return;
+    const reqObj = state.clueRequest;
+    const { playerId, amount } = reqObj.currentDonor;
+    const donor = GameEngine.getPlayer(playerId);
+    if (!donor || !donor.isAI) return;
+    const decision = decideClueRequest(state, donor, amount, reqObj);
+    GameEngine.respondClueRequest(decision.accept, decision.reason);
+  }
+
   // BFS 計算從 startId 到 goalIds 之一的最短路徑第一步
   function nextStepToward(player, goalIds) {
     const goals = new Set(goalIds);
@@ -161,26 +211,35 @@ const GameAI = (() => {
       return;
     }
 
-    // 1. 檢查階段線索上繳（階段一離院、階段二於醫院推進階段三）
+    // 1. 檢查階段線索上繳（階段一離院、階段二於醫院推進階段三；須經隊友同意流程，絕不硬扣）
     const clueReq = GameEngine.canSubmitStageClues();
     if (clueReq) {
-      const living = GameEngine.getLivingActivePlayers();
+      const declined = new Set(GameEngine.getDeclinedClueDonorsThisRound(p.id));
+      const eligible = GameEngine.getLivingActivePlayers().filter((m) => m.id === p.id || !declined.has(m.id));
       const contrib = {};
       let rem = clueReq.needed;
-      // 若自己為記錄者，優先扣其他人的線索
-      const sorted = [...living].sort((a, b) => {
-        if (p.roleId === 'role_chronicler') {
+      // 優先使用自己的線索，不足再向隊友索取（記錄者階段二保留自身線索）
+      const sorted = [...eligible].sort((a, b) => {
+        if (p.roleId === 'role_chronicler' && state.stage >= 2) {
           if (a.id === p.id) return 1;
           if (b.id === p.id) return -1;
+        } else {
+          if (a.id === p.id) return -1;
+          if (b.id === p.id) return 1;
         }
         return b.clues - a.clues;
       });
       for (const m of sorted) {
         const take = Math.min(m.clues, rem);
-        contrib[m.id] = take;
-        rem -= take;
+        if (take > 0) {
+          contrib[m.id] = take;
+          rem -= take;
+        }
       }
-      if (rem === 0 && GameEngine.submitStageClues(contrib)) return;
+      if (rem === 0) {
+        const res = GameEngine.requestStageClueSubmission(contrib);
+        if (res && res.ok) return;
+      }
     }
 
     // 2. 評估打出自身行動卡或幫助卡（不耗 AP，上限 3 張）

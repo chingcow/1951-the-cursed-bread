@@ -855,9 +855,19 @@ const GameUI = (() => {
   let showDiscardHistoryModal = false;
   let lastAnnouncedTurnKey = '';
   let lastPlayedModalSoundKey = '';
+  let lastFlippedStageKey = '';
+  let endingFlipViewedKey = '';
+  let stageFlipTimer = null;
   let shouldFlashBoardThisRender = false;
   let rollFeedback = null; // { kind: 'pass' | 'jackpot' | 'fail' | 'rolling', locationId, until }
   let rollFeedbackClearTimer = null;
+
+  function clearStageFlipTimer() {
+    if (stageFlipTimer) {
+      clearTimeout(stageFlipTimer);
+      stageFlipTimer = null;
+    }
+  }
 
   // 持久浮動層（不隨 #app 重繪中斷淡出動畫）
   const turnBannerRoot = document.createElement('div');
@@ -873,6 +883,137 @@ const GameUI = (() => {
   const aiSupportRoot = document.createElement('div');
   aiSupportRoot.id = 'ai-support-root';
   document.body.appendChild(aiSupportRoot);
+
+  // 獨立非阻塞特效層（pointer-events 永遠為 none，絕不會造成黑屏或卡死點擊）
+  const fxRoot = document.createElement('div');
+  fxRoot.id = 'fx-root';
+  fxRoot.className = 'fx-nonblocking-layer';
+  document.body.appendChild(fxRoot);
+
+  // 播放發光金色放大鏡線索從隊友板塊／地點飛向左上角團隊線索進度條
+  function spawnFlyingClueOrb(fromPlayerId, amount = 1, delayMs = 0) {
+    const launch = () => {
+      const state = GameEngine.getState();
+      const donor = state ? GameEngine.getPlayer(fromPlayerId) : null;
+
+      // 定位起點：優先從左側該隊友卡片飛出，次選其所在地點卡，保底為畫面中央
+      const sourceEl =
+        document.querySelector(`[data-rail-player="${fromPlayerId}"]`) ||
+        (donor && document.querySelector(`[data-loc-click="${donor.location}"]`));
+      const targetEl =
+        document.querySelector('.stage-plaque .clue-seg-track') ||
+        document.querySelector('.stage-plaque');
+
+      const startRect = sourceEl
+        ? sourceEl.getBoundingClientRect()
+        : { left: window.innerWidth * 0.45, top: window.innerHeight * 0.48, width: 40, height: 40 };
+      const endRect = targetEl
+        ? targetEl.getBoundingClientRect()
+        : { left: 160, top: 38, width: 120, height: 14 };
+
+      const sx = startRect.left + startRect.width * 0.5;
+      const sy = startRect.top + startRect.height * 0.5;
+      const ex = endRect.left + endRect.width * 0.55;
+      const ey = endRect.top + endRect.height * 0.5;
+      // 柔和弧線控制點（略微偏中上）
+      const cx = (sx + ex) * 0.5 + (sx < ex ? 45 : -60);
+      const cy = Math.min(sy, ey) - 68;
+
+      const orb = document.createElement('div');
+      orb.className = 'flying-clue-orb';
+      orb.innerHTML = `
+        <span class="flying-clue-halo"></span>
+        <span class="flying-clue-core">${SVG_ICONS.clue}</span>
+        ${amount > 1 ? `<span class="flying-clue-amt">+${amount}</span>` : ''}
+      `;
+      orb.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -50%) scale(0.75)`;
+      fxRoot.appendChild(orb);
+
+      SoundFX.playClueFly();
+
+      const duration = 740;
+      const t0 = performance.now();
+      let lastSpark = 0;
+      let cleaned = false;
+
+      const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        if (orb.parentNode) orb.remove();
+        // 抵達時點亮左上團隊線索進度條
+        const plaque = document.querySelector('.stage-plaque');
+        const track = document.querySelector('.stage-plaque .clue-seg-track');
+        if (plaque) {
+          plaque.classList.remove('clue-bar-pulse');
+          void plaque.offsetWidth;
+          plaque.classList.add('clue-bar-pulse');
+          setTimeout(() => plaque.classList.remove('clue-bar-pulse'), 900);
+        }
+        if (track) {
+          track.classList.remove('clue-bar-pulse');
+          void track.offsetWidth;
+          track.classList.add('clue-bar-pulse');
+          setTimeout(() => track.classList.remove('clue-bar-pulse'), 900);
+        }
+      };
+
+      // 保底清理機制，確保分頁切換時也不會殘留節點
+      setTimeout(cleanup, duration + 350);
+
+      const step = (now) => {
+        if (cleaned) return;
+        const p = Math.min(1, (now - t0) / duration);
+        // easeInOutCubic
+        const e = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+        const inv = 1 - e;
+        const x = inv * inv * sx + 2 * inv * e * cx + e * e * ex;
+        const y = inv * inv * sy + 2 * inv * e * cy + e * e * ey;
+        const scale = 0.85 + Math.sin(p * Math.PI) * 0.42;
+
+        orb.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%) scale(${scale.toFixed(2)})`;
+        orb.style.opacity = p > 0.88 ? String(Math.max(0, (1 - p) / 0.12)) : '1';
+
+        if (now - lastSpark > 85 && p < 0.88) {
+          lastSpark = now;
+          const spark = document.createElement('span');
+          spark.className = 'flying-clue-spark';
+          spark.style.left = `${x.toFixed(1)}px`;
+          spark.style.top = `${y.toFixed(1)}px`;
+          fxRoot.appendChild(spark);
+          setTimeout(() => {
+            if (spark.parentNode) spark.remove();
+          }, 420);
+        }
+
+        if (p < 1) {
+          requestAnimationFrame(step);
+        } else {
+          cleanup();
+        }
+      };
+
+      requestAnimationFrame(step);
+    };
+
+    if (delayMs > 0) setTimeout(launch, delayMs);
+    else launch();
+  }
+
+  // 左上角顯示「任務線索已籌集」簡短提示（位於非阻塞特效層，自動淡出清理）
+  function showClueGatheredBanner(count) {
+    fxRoot.querySelectorAll('.clue-gathered-pill').forEach((n) => n.remove());
+    const pill = document.createElement('div');
+    pill.className = 'clue-gathered-pill';
+    pill.innerHTML = `
+      <span class="clue-gathered-ico">${SVG_ICONS.clue}</span>
+      <span><strong>任務線索已籌集</strong>（已獻上 ${count} 個線索）</span>
+    `;
+    fxRoot.appendChild(pill);
+    setTimeout(() => pill.classList.add('is-fading'), 2200);
+    setTimeout(() => {
+      if (pill.parentNode) pill.remove();
+    }, 2750);
+  }
 
   function setRollFeedback(kind, locationId = null, durationMs = 1350) {
     rollFeedback = { kind, locationId, until: Date.now() + durationMs };
@@ -1086,7 +1227,7 @@ const GameUI = (() => {
 
         return `
           <div class="rail-player-wrap ${isAct ? 'is-active' : ''}">
-            <article class="rail-player-card ${isAct ? 'is-active' : ''} ${p.dead ? 'is-dead' : ''}" title="${esc(p.name)}｜${p.isCaptain ? '隊長' : '調查員'}｜位於 ${esc(LOCATION_DEFS[p.location].name)}｜線索 ${p.clues}｜手牌 ${p.hand.length}/${GameEngine.getHandLimit(p)}">
+            <article class="rail-player-card ${isAct ? 'is-active' : ''} ${p.dead ? 'is-dead' : ''}" data-rail-player="${p.id}" title="${esc(p.name)}｜${p.isCaptain ? '隊長' : '調查員'}｜位於 ${esc(LOCATION_DEFS[p.location].name)}｜線索 ${p.clues}｜手牌 ${p.hand.length}/${GameEngine.getHandLimit(p)}">
               ${renderAvatarHtml(p, 'rail')}
               <div class="rail-card-body">
                 <div class="rail-name-line">
@@ -1493,6 +1634,21 @@ const GameUI = (() => {
           title="${esc(canPickupDropped ? `拾取掉落於此的 ${currLoc.droppedClues} 個線索` : pickupDisabledReason)}"
         >【拾取線索】<span>(1 AP)</span></button>`;
 
+    const unlockedStages = Array.isArray(state.unlockedStages) ? state.unlockedStages : [state.stage];
+    const romanLabels = { 1: '一', 2: '二', 3: '三' };
+    const chapterArchiveHtml = unlockedStages
+      .map(
+        (sNum) => `
+          <button
+            type="button"
+            class="chapter-pill ${sNum === state.stage ? 'is-current' : ''}"
+            data-chapter-stage="${sNum}"
+            title="隨時回看：${esc(STAGE_DEFS[sNum].name)}"
+          >${romanLabels[sNum] || sNum}</button>
+        `
+      )
+      .join('');
+
     appEl.innerHTML = `
       <div class="app-shell steam-tabletop mockup-tabletop" ${tabletopBgStyle}>
         <!-- 哥德深石板／舊木桌氛圍、暗角暈影與角落微光 -->
@@ -1514,11 +1670,16 @@ const GameUI = (() => {
                 data-zoom-title="${esc(stageDef.name)}"
                 title="點擊放大檢視階段任務卡"
               >【${esc(stageDef.name)}】</button>
-              ${
-                stageClueReq
-                  ? `<button type="button" class="btn-gold btn-xs" id="btn-topbar-clue-submit">📜 上繳線索</button>`
-                  : ''
-              }
+              <div class="stage-plaque-right-tools">
+                <div class="chapter-archive-strip" title="已解鎖章節（點擊隨時回看原圖）">
+                  ${chapterArchiveHtml}
+                </div>
+                ${
+                  stageClueReq
+                    ? `<button type="button" class="btn-gold btn-xs" id="btn-topbar-clue-submit">📜 上繳線索</button>`
+                    : ''
+                }
+              </div>
             </div>
             <div class="stage-plaque-meter">
               <span class="plaque-clue-text">團隊線索：<strong>${teamClues} / ${clueTarget}</strong> ${SVG_ICONS.clue}</span>
@@ -1804,6 +1965,21 @@ const GameUI = (() => {
       });
     });
 
+    appEl.querySelectorAll('[data-chapter-stage]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sNum = Number(btn.dataset.chapterStage);
+        const unlocked = Array.isArray(state.unlockedStages) ? state.unlockedStages : [state.stage];
+        const gallery = unlocked.map((n) => ({
+          src: STAGE_DEFS[n].image,
+          title: STAGE_DEFS[n].name,
+          subtitle: STAGE_DEFS[n].shortObjective(state.players.length),
+        }));
+        const idx = Math.max(0, unlocked.indexOf(sNum));
+        SoundFX.playSoftClick();
+        openLightbox(gallery[idx].src, gallery[idx].title, gallery, idx);
+      });
+    });
+
     const topbarClueBtn = document.getElementById('btn-topbar-clue-submit');
     if (topbarClueBtn) topbarClueBtn.addEventListener('click', () => openClueSubmitModal());
 
@@ -1968,6 +2144,10 @@ const GameUI = (() => {
         if (confirm('確定要放棄目前進度並回到對戰設定面板嗎？')) {
           GameAI.stop();
           stopTrayRollAnim();
+          clearStageFlipTimer();
+          lastFlippedStageKey = '';
+          endingFlipViewedKey = '';
+          fxRoot.innerHTML = '';
           prevPawnCoords = {};
           showDiscardHistoryModal = false;
           uiState.targetPicker = null;
@@ -2206,25 +2386,48 @@ const GameUI = (() => {
   function openClueSubmitModal() {
     const req = GameEngine.canSubmitStageClues();
     if (!req) return;
+    const active = GameEngine.getActivePlayer();
+    const declinedSet = new Set(GameEngine.getDeclinedClueDonorsThisRound(active.id));
     const living = GameEngine.getLivingActivePlayers();
+    // 優先使用發起者自己的線索，不足部分才由未拒絕的隊友補足
+    const eligible = living.filter((p) => p.id === active.id || !declinedSet.has(p.id));
+    const ordered = [...eligible].sort((a, b) => {
+      if (a.id === active.id) return -1;
+      if (b.id === active.id) return 1;
+      return b.clues - a.clues;
+    });
+
     const contrib = {};
     let rem = req.needed;
-    for (const p of living) {
+    for (const p of ordered) {
       const take = Math.min(p.clues, rem);
       contrib[p.id] = take;
       rem -= take;
     }
+
+    // 若未拒絕的隊友線索總和不足以湊齊，仍開啟分配器清楚標示已拒絕者供玩家檢視或取消
+    const otherClueHolders = ordered.filter((p) => p.id !== active.id && p.clues > 0);
+    const totalEligibleClues = ordered.reduce((s, p) => s + p.clues, 0);
+
+    // 若發起者自身線索不足，且只有唯一合法分攤方案（只有 1 位隊友有線索或總和剛好等於需求），直接彈出羊皮紙「隊友線索索取要求」！
+    if (rem === 0 && active.clues < req.needed && (otherClueHolders.length === 1 || totalEligibleClues === req.needed)) {
+      GameEngine.requestStageClueSubmission(contrib);
+      return;
+    }
+
+    // 若發起者獨自持有足夠線索，預設全部由自己獻上，仍讓玩家可在分配器確認或調整
     uiState.clueContributions = contrib;
     uiState.clueSubmitModal = true;
     renderModals();
   }
 
   // ================================
-  // 彈窗渲染（大幅減少 AI 強制大彈窗干擾，保留劇情卡／弱點卡／真人決策儀式感）
+  // 彈窗渲染（模組化封裝：關閉時必清遮罩與 pointer-events，嚴防黑屏或卡死）
   // ================================
   function renderModals() {
     const state = GameEngine.getState();
     if (!state) {
+      clearStageFlipTimer();
       modalRoot.innerHTML = '';
       aiSupportRoot.innerHTML = '';
       return;
@@ -2239,6 +2442,8 @@ const GameUI = (() => {
     if (state.pendingModals.length > 0) {
       aiSupportRoot.innerHTML = '';
       const m = state.pendingModals[0];
+      if (m.type !== 'stage') clearStageFlipTimer();
+      if (m.type === 'clue_request') return renderClueRequestModal(state);
       if (m.type === 'turn_handoff') return renderTurnHandoffModal(state, m);
       if (m.type === 'stage') return renderStageModal(state, m);
       if (m.type === 'weakness') return renderWeaknessModal(state, m);
@@ -2248,6 +2453,8 @@ const GameUI = (() => {
       if (m.type === 'belltower_choice') return renderBelltowerChoiceModal(state, m);
       if (m.type === 'discard_excess') return renderDiscardExcessModal(state, m);
     }
+
+    clearStageFlipTimer();
 
     if (state.activeRoll) {
       const roller = GameEngine.getPlayer(state.activeRoll.playerId);
@@ -2506,6 +2713,219 @@ const GameUI = (() => {
     document.getElementById('btn-confirm-handoff').addEventListener('click', () => GameEngine.confirmTurnHandoff());
   }
 
+  // ================================
+  // video_1 模組：隊友線索索取要求（深色做舊羊皮紙通知框＋接受／拒絕）
+  // ================================
+  function renderClueRequestModal(state) {
+    const reqObj = state.clueRequest;
+    if (!reqObj || !reqObj.currentDonor) {
+      modalRoot.innerHTML = '';
+      return;
+    }
+    const initiator = GameEngine.getPlayer(reqObj.initiatorId);
+    const donor = GameEngine.getPlayer(reqObj.currentDonor.playerId);
+    const askAmt = reqObj.currentDonor.amount;
+    if (!initiator || !donor) {
+      GameEngine.cancelClueRequest();
+      return;
+    }
+
+    const totalAsked = reqObj.approvedDonors.length + reqObj.pendingDonors.length;
+    const currentStep = reqObj.approvedDonors.length + 1;
+    const isAiDonor = Boolean(donor.isAI);
+
+    modalRoot.innerHTML = `
+      <div class="modal-backdrop clue-req-backdrop">
+        <div class="parchment-request-box" role="dialog" aria-modal="true" aria-label="隊友線索索取要求">
+          <span class="parch-pin tl" aria-hidden="true">◆</span>
+          <span class="parch-pin tr" aria-hidden="true">◆</span>
+          <span class="parch-pin bl" aria-hidden="true">◆</span>
+          <span class="parch-pin br" aria-hidden="true">◆</span>
+
+          <div class="parch-req-header">
+            <h2>隊友線索 索取要求</h2>
+            <div class="parch-divider" aria-hidden="true"></div>
+          </div>
+
+          <div class="parch-req-emblems" aria-hidden="true">
+            <span class="parch-emblem-ico">${SVG_ICONS.eye}</span>
+            <span class="parch-emblem-ico">${SVG_ICONS.scroll}</span>
+          </div>
+
+          <div class="parch-req-body">
+            <p class="parch-req-question">
+              隊友尋求 <strong>${askAmt}</strong> 個線索以推進任務，<br/>是否提供？
+            </p>
+            <div class="parch-req-meta">
+              <span>發起者：<strong>${esc(initiator.name)}</strong></span>
+              <span>｜</span>
+              <span>請求對象：<strong>${isAiDonor ? '🤖 ' : ''}${esc(donor.name)}</strong>（持有 ${donor.clues} 索）</span>
+            </div>
+            ${
+              totalAsked > 1
+                ? `<div class="parch-req-step">第 ${currentStep} / ${totalAsked} 位隊友確認</div>`
+                : ''
+            }
+          </div>
+
+          ${
+            isAiDonor
+              ? `
+                <div class="parch-ai-wait">
+                  <span class="ai-pulse-dot"></span>
+                  <span>「${esc(donor.name)}」正依據自身立場評估是否交出線索…</span>
+                </div>
+                <div class="parch-req-actions single">
+                  <button type="button" class="btn-parchment-decline" id="btn-clue-req-cancel">取消請求</button>
+                </div>
+              `
+              : `
+                <div class="parch-req-actions">
+                  <button type="button" class="btn-parchment-accept" id="btn-clue-req-accept">接受</button>
+                  <button type="button" class="btn-parchment-decline" id="btn-clue-req-decline">拒絕</button>
+                </div>
+              `
+          }
+        </div>
+      </div>
+    `;
+
+    const acceptBtn = document.getElementById('btn-clue-req-accept');
+    if (acceptBtn) {
+      acceptBtn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        // 立刻移除遮罩再觸發引擎與飛行動畫，確保絕不殘留黑屏
+        modalRoot.innerHTML = '';
+        GameEngine.respondClueRequest(true);
+      });
+    }
+
+    const declineBtn = document.getElementById('btn-clue-req-decline');
+    if (declineBtn) {
+      declineBtn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        modalRoot.innerHTML = '';
+        GameEngine.respondClueRequest(false, '已婉拒提供');
+      });
+    }
+
+    const cancelBtn = document.getElementById('btn-clue-req-cancel');
+    if (cancelBtn) {
+      cancelBtn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        modalRoot.innerHTML = '';
+        GameEngine.cancelClueRequest();
+      });
+    }
+  }
+
+  // ================================
+  // video_2 模組：故事卡／階段卡／結局卡 3D 翻牌轉場（rotateY＋柔霧暗角＋金光粒子＋嚴格防黑屏清理）
+  // ================================
+  function mount3DStoryFlipModal({
+    flipKey,
+    kicker,
+    title,
+    objective,
+    frontSrc,
+    frontAlt,
+    buttonLabel,
+    tone = 'gold',
+    onContinue,
+  }) {
+    clearStageFlipTimer();
+
+    const alreadyFlipped = lastFlippedStageKey === flipKey;
+    const sparksHtml = Array.from({ length: 12 }, (_, i) => {
+      const ang = (i / 12) * 360;
+      const dist = 54 + (i % 3) * 14;
+      const delay = (i * 0.22).toFixed(2);
+      const size = i % 2 === 0 ? 5 : 3.5;
+      return `<span class="flip-spark" style="--spark-ang:${ang}deg;--spark-dist:${dist}%;--spark-delay:${delay}s;--spark-size:${size}px;"></span>`;
+    }).join('');
+
+    modalRoot.innerHTML = `
+      <div class="modal-backdrop story-flip-backdrop ${tone === 'crimson' ? 'tone-crimson' : 'tone-gold'}" id="story-flip-backdrop">
+        <div class="story-flip-stage" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+          <div class="story-flip-kicker ${alreadyFlipped ? 'is-visible' : ''}" id="story-flip-kicker">${esc(kicker)}</div>
+
+          <div class="story-flip-scene">
+            <div class="flip-gold-aura ${tone === 'crimson' ? 'crimson' : ''}" aria-hidden="true"></div>
+            <div class="flip-sparks-ring" aria-hidden="true">${sparksHtml}</div>
+
+            <div class="story-flip-card ${alreadyFlipped ? 'is-flipped' : ''}" id="story-flip-card" title="點擊翻開或放大檢視原圖">
+              <div class="flip-face flip-back card-frame">
+                ${cardImgHtml(CARD_IMAGES.cardBack, '故事卡卡背')}
+              </div>
+              <div class="flip-face flip-front card-frame">
+                ${cardImgHtml(frontSrc, frontAlt)}
+                <span class="flip-sheen" aria-hidden="true"></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="story-flip-info ${alreadyFlipped ? 'is-visible' : ''}" id="story-flip-info">
+            <h2 class="story-flip-title">${esc(title)}</h2>
+            <p class="story-flip-objective">${esc(objective)}</p>
+            <div class="story-flip-actions">
+              <button type="button" class="btn-gold story-continue-btn" id="btn-story-continue">
+                ${esc(buttonLabel)}
+              </button>
+              <button type="button" class="btn-ghost btn-sm" id="btn-story-zoom" title="放大閱讀完整原圖">
+                🔍 放大原圖
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const cardEl = document.getElementById('story-flip-card');
+    const infoEl = document.getElementById('story-flip-info');
+    const kickerEl = document.getElementById('story-flip-kicker');
+
+    const triggerFlip = () => {
+      clearStageFlipTimer();
+      lastFlippedStageKey = flipKey;
+      if (cardEl && !cardEl.classList.contains('is-flipped')) {
+        SoundFX.playCardFlip();
+        cardEl.classList.add('is-flipped');
+      }
+      if (infoEl) infoEl.classList.add('is-visible');
+      if (kickerEl) kickerEl.classList.add('is-visible');
+    };
+
+    if (!alreadyFlipped) {
+      stageFlipTimer = setTimeout(triggerFlip, 520);
+    }
+
+    if (cardEl) {
+      cardEl.addEventListener('click', () => {
+        if (!cardEl.classList.contains('is-flipped')) {
+          triggerFlip();
+        } else {
+          openLightbox(frontSrc, frontAlt);
+        }
+      });
+    }
+
+    const zoomBtn = document.getElementById('btn-story-zoom');
+    if (zoomBtn) {
+      zoomBtn.addEventListener('click', () => openLightbox(frontSrc, frontAlt));
+    }
+
+    const contBtn = document.getElementById('btn-story-continue');
+    if (contBtn) {
+      contBtn.addEventListener('click', () => {
+        clearStageFlipTimer();
+        SoundFX.playSoftClick();
+        // 立刻移除模糊遮罩與 pointer-events，徹底杜絕任何黑屏殘留
+        modalRoot.innerHTML = '';
+        onContinue();
+      });
+    }
+  }
+
   function renderStageModal(state, m) {
     const def = STAGE_DEFS[m.stage];
     const soundKey = `stage-${m.stage}-${state.round}`;
@@ -2514,7 +2934,13 @@ const GameUI = (() => {
       SoundFX.playStageTransition();
     }
 
-    const stageHeadline = m.stage === 1 ? '✦ 調查啟程・階段一開啟' : m.stage === 2 ? '✦ 迷霧加深・階段二開啟' : '✦ 終局迫近・階段三開啟';
+    const stageHeadline =
+      m.stage === 1
+        ? '✦ 第一章・故事啟程 ✦'
+        : m.stage === 2
+        ? '✦ 第二章・信仰的裂痕 ✦'
+        : '✦ 第三章・瘋癲的奉獻典禮 ✦';
+
     let conciseCallout = def.shortObjective(state.players.length);
     if (m.stage === 2 && state.players.length > 1) {
       conciseCallout = `除隊長外所有玩家已秘密抽取【身分辨認卡】！全隊須累積 ${state.players.length * 2} 個線索並前往【聖心市立醫院】獻上以推進階段三。`;
@@ -2522,32 +2948,16 @@ const GameUI = (() => {
       conciseCallout = '前往【村郊祭壇】，花費 1 AP 並消耗 2 線索擲 4D6（至少 3 粒數字相同）阻止典禮以達成結局 1！';
     }
 
-    modalRoot.innerHTML = `
-      <div class="modal-backdrop ritual-backdrop gold-ritual">
-        <div class="modal-box story-reveal-modal ritual-modal-enter">
-          <div class="ritual-banner gold">${stageHeadline}</div>
-          <div class="modal-header" style="width:100%;">
-            <h2 class="modal-title">${SVG_ICONS.scroll} ${esc(def.name)}</h2>
-            <span class="stat-chip">階段 ${m.stage} / 3</span>
-          </div>
-          <div class="card-frame story-reveal-card" data-zoom-src="${esc(def.image)}" data-zoom-title="${esc(def.name)}" id="stage-modal-img" title="點擊全螢幕放大閱讀">
-            ${cardImgHtml(def.image, def.name)}
-          </div>
-          <div class="story-reveal-objective">
-            <strong style="color:var(--gold-bright);">【新階段目標】</strong>${esc(conciseCallout)}
-          </div>
-          <div class="modal-footer" style="width:100%;justify-content:center;">
-            <button type="button" class="btn-gold" id="btn-dismiss-stage" style="padding:10px 36px;font-size:15px;">
-              確認並繼續
-            </button>
-          </div>
-        </div>
-      </div>
-    `;
-    document.getElementById('stage-modal-img').addEventListener('click', () => openLightbox(def.image, def.name));
-    document.getElementById('btn-dismiss-stage').addEventListener('click', () => {
-      SoundFX.playSoftClick();
-      GameEngine.dismissStageModal();
+    mount3DStoryFlipModal({
+      flipKey: `stage-${m.stage}-${state.round}`,
+      kicker: stageHeadline,
+      title: def.name,
+      objective: conciseCallout,
+      frontSrc: def.image,
+      frontAlt: def.name,
+      buttonLabel: '繼續調查',
+      tone: 'gold',
+      onContinue: () => GameEngine.dismissStageModal(),
     });
   }
 
@@ -3160,29 +3570,44 @@ const GameUI = (() => {
       return;
     }
 
+    const active = GameEngine.getActivePlayer();
+    const declinedSet = new Set(GameEngine.getDeclinedClueDonorsThisRound(active.id));
     const living = GameEngine.getLivingActivePlayers();
     const currentSum = Object.values(uiState.clueContributions).reduce((a, b) => a + (Number(b) || 0), 0);
+    const asksOtherTeammates = Object.entries(uiState.clueContributions).some(
+      ([pid, amt]) => pid !== active.id && (Number(amt) || 0) > 0
+    );
 
     modalRoot.innerHTML = `
       <div class="modal-backdrop">
-        <div class="modal-box" style="max-width:480px;">
+        <div class="modal-box" style="max-width:500px;">
           <div class="modal-header">
             <h2 class="modal-title">📜 ${esc(req.label)}</h2>
           </div>
-          <p style="margin:0;color:var(--parchment-dim);font-size:13px;">
-            請分配各玩家上繳的線索數（合計須剛好為 <strong>${req.needed}</strong> 個）：
+          <p style="margin:0;color:var(--parchment-dim);font-size:13px;line-height:1.55;">
+            請分配各玩家上繳的線索數（合計須剛好為 <strong>${req.needed}</strong> 個）。
+            ${
+              asksOtherTeammates
+                ? '<br/><span style="color:var(--gold-bright);">✦ 若動用其他隊友線索，將逐一向該隊友送出「線索索取要求」，經對方同意才會扣除並飛入進度條。</span>'
+                : ''
+            }
           </p>
           <div style="display:flex;flex-direction:column;gap:8px;">
             ${living
               .map((p) => {
-                const val = uiState.clueContributions[p.id] || 0;
+                const isDeclined = p.id !== active.id && declinedSet.has(p.id);
+                const val = isDeclined ? 0 : uiState.clueContributions[p.id] || 0;
                 return `
-                  <div class="clue-contrib-row">
-                    <span>${p.isCaptain ? '👑 ' : ''}${p.isAI ? '🤖 ' : ''}${esc(p.name)}（持有 ${p.clues}）</span>
+                  <div class="clue-contrib-row ${isDeclined ? 'is-declined' : ''}">
+                    <span>
+                      ${p.isCaptain ? '👑 ' : ''}${p.isAI ? '🤖 ' : ''}${esc(p.name)}（持有 ${p.clues}）
+                      ${p.id === active.id ? '<small style="color:var(--gold-bright);">・發起者</small>' : ''}
+                      ${isDeclined ? '<small style="color:#f2b7be;">・本輪已拒絕</small>' : ''}
+                    </span>
                     <div class="clue-stepper">
-                      <button type="button" class="btn-sm" data-clue-step="${p.id}" data-delta="-1" ${val <= 0 ? 'disabled' : ''}>-</button>
+                      <button type="button" class="btn-sm" data-clue-step="${p.id}" data-delta="-1" ${val <= 0 || isDeclined ? 'disabled' : ''}>-</button>
                       <strong style="min-width:22px;text-align:center;">${val}</strong>
-                      <button type="button" class="btn-sm" data-clue-step="${p.id}" data-delta="1" ${val >= p.clues ? 'disabled' : ''}>+</button>
+                      <button type="button" class="btn-sm" data-clue-step="${p.id}" data-delta="1" ${val >= p.clues || isDeclined ? 'disabled' : ''}>+</button>
                     </div>
                   </div>
                 `;
@@ -3194,7 +3619,9 @@ const GameUI = (() => {
           </div>
           <div class="modal-footer">
             <button type="button" class="btn-ghost" id="btn-cancel-clue">取消</button>
-            <button type="button" class="btn-gold" id="btn-confirm-clue" ${currentSum === req.needed ? '' : 'disabled'}>確認上繳線索</button>
+            <button type="button" class="btn-gold" id="btn-confirm-clue" ${currentSum === req.needed ? '' : 'disabled'}>
+              ${asksOtherTeammates ? '向隊友提出索取要求' : '確認獻上線索'}
+            </button>
           </div>
         </div>
       </div>
@@ -3213,12 +3640,16 @@ const GameUI = (() => {
 
     document.getElementById('btn-cancel-clue').addEventListener('click', () => {
       uiState.clueSubmitModal = false;
+      modalRoot.innerHTML = '';
       renderModals();
     });
 
     document.getElementById('btn-confirm-clue').addEventListener('click', () => {
-      const ok = GameEngine.submitStageClues(uiState.clueContributions);
-      if (ok) uiState.clueSubmitModal = false;
+      SoundFX.playSoftClick();
+      const contribCopy = { ...uiState.clueContributions };
+      uiState.clueSubmitModal = false;
+      modalRoot.innerHTML = '';
+      GameEngine.requestStageClueSubmission(contribCopy);
     });
   }
 
@@ -3397,6 +3828,26 @@ const GameUI = (() => {
       lastPlayedModalSoundKey = soundKey;
       SoundFX.playStageTransition();
     }
+
+    // 先以 3D 翻牌轉場（video_2 規格）揭曉結局卡原圖，點擊主按鈕後進入完整身分與數據明細結算
+    if (endingFlipViewedKey !== soundKey) {
+      mount3DStoryFlipModal({
+        flipKey: soundKey,
+        kicker: state.ending === 1 ? '✦ 終章・黎明微光 ✦' : '✦ 終章・深淵降臨 ✦',
+        title: endDef.name,
+        objective: state.endingReason || (state.ending === 1 ? '祭壇奉獻典禮已被成功阻止。' : '小鎮陷入不可逆轉的麥角狂熱與深淵。'),
+        frontSrc: endDef.image,
+        frontAlt: endDef.name,
+        buttonLabel: '揭曉身分與本局數據明細',
+        tone: state.ending === 1 ? 'gold' : 'crimson',
+        onContinue: () => {
+          endingFlipViewedKey = soundKey;
+          renderModals();
+        },
+      });
+      return;
+    }
+
     const captain = GameEngine.getCaptain();
     const showCaptainGuess =
       state.ending === 1 &&
@@ -3732,6 +4183,26 @@ const GameUI = (() => {
     if (!evt) return;
     if (evt.type === 'action_toast') {
       pushActionToast(evt.text, evt.tone);
+    } else if (evt.type === 'clue_fly_fx') {
+      spawnFlyingClueOrb(evt.fromPlayerId, evt.amount || 1, evt.delayMs || 0);
+    } else if (evt.type === 'clue_gathered_toast') {
+      setTimeout(() => showClueGatheredBanner(evt.count), 420);
+    } else if (evt.type === 'clue_request_declined') {
+      // 隊友拒絕提供線索：確保清除任何殘留彈窗並提示可改向其他隊友求助或取消
+      const st = GameEngine.getState();
+      const initiator = st ? GameEngine.getPlayer(evt.initiatorId) : null;
+      if (initiator && !initiator.isAI) {
+        const req = GameEngine.canSubmitStageClues();
+        if (req) {
+          const declinedSet = new Set(GameEngine.getDeclinedClueDonorsThisRound(initiator.id));
+          const otherPool = GameEngine.getLivingActivePlayers()
+            .filter((p) => p.id === initiator.id || !declinedSet.has(p.id))
+            .reduce((s, p) => s + p.clues, 0);
+          if (otherPool >= req.needed) {
+            pushActionToast(`✋「${evt.donorName}」拒絕提供線索，可改向其他隊友求助或取消推進。`, 'danger');
+          }
+        }
+      }
     } else if (evt.type === 'roll_started') {
       // AI 擲骰時於側區骰盅同步觸發碰撞音效與滾動視覺回饋（快轉模式靜音略過）
       if (evt.isAI && !GameAI.isFastForwarding()) {

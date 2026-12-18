@@ -267,6 +267,78 @@ const SoundFX = (() => {
     osc.stop(now + 0.075);
   }
 
+  // 8. 線索飛向團隊進度條：柔和微光升調＋抵達金鈴清響
+  function playClueFly() {
+    const ac = ensureContext();
+    if (!ac) return;
+    const now = ac.currentTime;
+
+    const notes = [
+      { freq: 523.25, t: 0.0, dur: 0.36, gain: 0.055 },
+      { freq: 659.25, t: 0.14, dur: 0.42, gain: 0.065 },
+      { freq: 880.0, t: 0.56, dur: 0.65, gain: 0.1 },   // 抵達左上線索條金光清鳴
+      { freq: 1174.66, t: 0.61, dur: 0.52, gain: 0.055 },
+    ];
+    notes.forEach((n) => {
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(n.freq, now + n.t);
+      gain.gain.setValueAtTime(0.0001, now + n.t);
+      gain.gain.linearRampToValueAtTime(n.gain, now + n.t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + n.t + n.dur);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now + n.t);
+      osc.stop(now + n.t + n.dur + 0.04);
+    });
+  }
+
+  // 9. 故事卡／階段卡 3D 翻牌：羊皮紙翻動滑音＋古銅和弦綻放
+  function playCardFlip() {
+    const ac = ensureContext();
+    if (!ac) return;
+    const now = ac.currentTime;
+
+    // 輕柔翻牌氣流 sweep
+    const sweep = ac.createOscillator();
+    const filter = ac.createBiquadFilter();
+    const sGain = ac.createGain();
+    sweep.type = 'triangle';
+    sweep.frequency.setValueAtTime(190, now);
+    sweep.frequency.exponentialRampToValueAtTime(520, now + 0.24);
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(640, now);
+    filter.Q.setValueAtTime(1.5, now);
+    sGain.gain.setValueAtTime(0.0001, now);
+    sGain.gain.linearRampToValueAtTime(0.065, now + 0.06);
+    sGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+    sweep.connect(filter);
+    filter.connect(sGain);
+    sGain.connect(ac.destination);
+    sweep.start(now);
+    sweep.stop(now + 0.34);
+
+    // 翻開瞬間的聖堂微光和弦
+    [
+      { freq: 329.63, t: 0.16, dur: 0.9, gain: 0.08 },
+      { freq: 440.0, t: 0.21, dur: 0.95, gain: 0.085 },
+      { freq: 659.25, t: 0.26, dur: 1.05, gain: 0.065 },
+    ].forEach((n) => {
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(n.freq, now + n.t);
+      g.gain.setValueAtTime(0.0001, now + n.t);
+      g.gain.linearRampToValueAtTime(n.gain, now + n.t + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + n.t + n.dur);
+      osc.connect(g);
+      g.connect(ac.destination);
+      osc.start(now + n.t);
+      osc.stop(now + n.t + n.dur + 0.05);
+    });
+  }
+
   return {
     isMuted,
     toggleMute,
@@ -277,5 +349,7 @@ const SoundFX = (() => {
     playRollSuccess,
     playRollFail,
     playSoftClick,
+    playClueFly,
+    playCardFlip,
   };
 })();
