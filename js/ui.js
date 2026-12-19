@@ -54,6 +54,7 @@ const GameUI = (() => {
     dice: '<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/></svg>',
     pickup: '<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>',
     scroll: '<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h11a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a3 3 0 0 1-3-3V6a2 2 0 0 1 2-2z"/><path d="M8 9h7M8 13h7M8 17h4"/></svg>',
+    mist: '<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h11.5a2.5 2.5 0 1 0-2.5-2.5"/><path d="M2 13h16.5a2.5 2.5 0 1 1-2.5 2.5"/><path d="M4 18h8.5a2 2 0 1 1-2 2"/></svg>',
     altar: '<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c2 2.6 2 4.6 0 6.5-2-1.9-2-3.9 0-6.5z"/><path d="M9 11h6l1 10H8l1-10z"/><path d="M6 21h12"/></svg>',
     next: '<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>',
     eye: '<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>',
@@ -214,7 +215,7 @@ const GameUI = (() => {
     }
     const titleAmbBtn = document.getElementById('btn-title-amb');
     if (titleAmbBtn) {
-      titleAmbBtn.innerHTML = audio.ambienceMuted ? '🌫️ 環境關' : '🌫️ 環境開';
+      titleAmbBtn.innerHTML = `${SVG_ICONS.mist}<span>${audio.ambienceMuted ? '環境關' : '環境開'}</span>`;
       titleAmbBtn.classList.toggle('is-audio-off', audio.ambienceMuted);
       titleAmbBtn.setAttribute('aria-pressed', audio.ambienceMuted ? 'true' : 'false');
     }
@@ -233,7 +234,7 @@ const GameUI = (() => {
     }
     const setupAmbBtn = document.getElementById('btn-setup-toggle-amb');
     if (setupAmbBtn) {
-      setupAmbBtn.innerHTML = audio.ambienceMuted ? '<span>🌫️ 關景</span>' : '<span>🌫️ 環境</span>';
+      setupAmbBtn.innerHTML = `${SVG_ICONS.mist}<span>${audio.ambienceMuted ? '關景' : '環境'}</span>`;
       setupAmbBtn.classList.toggle('is-audio-off', audio.ambienceMuted);
       setupAmbBtn.setAttribute('aria-pressed', audio.ambienceMuted ? 'true' : 'false');
     }
@@ -254,7 +255,7 @@ const GameUI = (() => {
     }
     const topAmbBtn = document.getElementById('btn-toggle-amb');
     if (topAmbBtn) {
-      topAmbBtn.textContent = '🌫️';
+      topAmbBtn.innerHTML = SVG_ICONS.mist;
       topAmbBtn.title = audio.ambienceMuted ? '開啟場景環境底噪（Ambience）' : '關閉場景環境底噪（Ambience）';
       topAmbBtn.classList.toggle('is-audio-off', audio.ambienceMuted);
       topAmbBtn.setAttribute('aria-pressed', audio.ambienceMuted ? 'true' : 'false');
@@ -614,7 +615,7 @@ const GameUI = (() => {
             ${audio.bgmMuted ? '🎵 配樂關' : '🎵 配樂開'}
           </button>
           <button type="button" class="title-audio-btn ${audio.ambienceMuted ? 'is-audio-off' : ''}" id="btn-title-amb" aria-pressed="${audio.ambienceMuted ? 'true' : 'false'}">
-            ${audio.ambienceMuted ? '🌫️ 環境關' : '🌫️ 環境開'}
+            ${SVG_ICONS.mist}<span>${audio.ambienceMuted ? '環境關' : '環境開'}</span>
           </button>
           <button type="button" class="title-audio-btn ${audio.muted ? 'is-audio-off' : ''}" id="btn-title-mute" aria-pressed="${audio.muted ? 'true' : 'false'}">
             ${audio.muted ? '🔇 靜音中' : '🔊 音效開'}
@@ -904,7 +905,7 @@ const GameUI = (() => {
                 <span>${SoundFX.isBgmMuted() ? '🎵 關樂' : '🎵 配樂'}</span>
               </button>
               <button type="button" class="ornate-top-btn ${SoundFX.isAmbienceMuted() ? 'is-audio-off' : ''}" id="btn-setup-toggle-amb" title="切換場景環境底噪（Ambience）" aria-pressed="${SoundFX.isAmbienceMuted() ? 'true' : 'false'}">
-                <span>${SoundFX.isAmbienceMuted() ? '🌫️ 關景' : '🌫️ 環境'}</span>
+                ${SVG_ICONS.mist}<span>${SoundFX.isAmbienceMuted() ? '關景' : '環境'}</span>
               </button>
               <button type="button" class="ornate-top-btn ${SoundFX.isMuted() ? 'is-audio-off' : ''}" id="btn-setup-toggle-mute" title="靜音切換（全部音效與配樂）" aria-pressed="${SoundFX.isMuted() ? 'true' : 'false'}">
                 <span>${SoundFX.isMuted() ? '🔇 靜音' : '🔊 音效'}</span>
@@ -2207,7 +2208,7 @@ const GameUI = (() => {
 
           <div class="topbar-icon-btns">
             <button type="button" class="icon-sq-btn ${SoundFX.isBgmMuted() ? 'is-audio-off' : ''}" id="btn-toggle-bgm" title="${SoundFX.isBgmMuted() ? '開啟背景配樂（BGM）' : '關閉背景配樂（BGM）'}" aria-label="切換背景配樂" aria-pressed="${SoundFX.isBgmMuted() ? 'true' : 'false'}">🎵</button>
-            <button type="button" class="icon-sq-btn ${SoundFX.isAmbienceMuted() ? 'is-audio-off' : ''}" id="btn-toggle-amb" title="${SoundFX.isAmbienceMuted() ? '開啟場景環境底噪（Ambience）' : '關閉場景環境底噪（Ambience）'}" aria-label="切換場景環境音" aria-pressed="${SoundFX.isAmbienceMuted() ? 'true' : 'false'}">🌫️</button>
+            <button type="button" class="icon-sq-btn ${SoundFX.isAmbienceMuted() ? 'is-audio-off' : ''}" id="btn-toggle-amb" title="${SoundFX.isAmbienceMuted() ? '開啟場景環境底噪（Ambience）' : '關閉場景環境底噪（Ambience）'}" aria-label="切換場景環境音" aria-pressed="${SoundFX.isAmbienceMuted() ? 'true' : 'false'}">${SVG_ICONS.mist}</button>
             <button type="button" class="icon-sq-btn ${isMuted ? 'is-audio-off' : ''}" id="btn-toggle-mute" title="${isMuted ? '開啟全部音訊' : '總靜音（全部音軌）'}" aria-label="靜音切換" aria-pressed="${isMuted ? 'true' : 'false'}">
               ${isMuted ? '🔇' : '🔊'}
             </button>
