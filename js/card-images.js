@@ -7,7 +7,8 @@
  */
 
 const SCENE_IMAGES = {
-  titleVillage: './assets/title_village_bg.jpeg', // 動態開場封面：荒廢的 1951 法國村落廣場
+  titleVillage: './assets/title_village_bg.jpeg',               // 動態開場封面：荒廢的 1951 法國村落廣場
+  setupInvestigators: './assets/setup_five_investigators.jpg',  // 設定頁五位調查員主視覺插畫
 };
 
 /**

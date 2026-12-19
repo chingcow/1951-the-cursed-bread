@@ -612,8 +612,10 @@ const GameUI = (() => {
       setupState.captainIndex = 0;
     }
 
-    const categories = getCodexCategories();
-    const roleCards = categories[0].cards; // 5 張代表性人物／身分辨認卡
+    const humanIconSvg = '<svg class="seat-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="7.5" r="4"/><path d="M4.5 20c.8-4.4 3.8-6.8 7.5-6.8s6.7 2.4 7.5 6.8H4.5z"/></svg>';
+    const aiIconSvg = '<svg class="seat-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3a1.5 1.5 0 0 1 1.5 1.5v1.1A6.5 6.5 0 0 1 18.5 12v4.5l1.5 1.5v1H4v-1l1.5-1.5V12a6.5 6.5 0 0 1 5-6.4V4.5A1.5 1.5 0 0 1 12 3zm-2.5 18h5a2.5 2.5 0 0 1-5 0z"/></svg>';
+    const crownIconSvg = '<svg class="seat-ico crown" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 18h18v2H3v-2zm0-2L1.5 7l5.2 4L12 5l5.3 6 5.2-4L21 16H3z"/></svg>';
+    const cornerFiligreeSvg = '<svg class="orn-corner-svg" viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M2 34V6C2 3.8 3.8 2 6 2h28" stroke="#c59b5f" stroke-width="1.6"/><path d="M7 28V9c0-1.1.9-2 2-2h19" stroke="rgba(197,155,95,0.55)" stroke-width="1"/><path d="M6 14c4-1 7-4 8-8M11 11c2 2 5 2 7 0" stroke="#d8b574" stroke-width="1.2" stroke-linecap="round"/><circle cx="7" cy="7" r="1.6" fill="#e6c483"/></svg>';
 
     let humanCount = 0;
     let aiCount = 0;
@@ -626,45 +628,49 @@ const GameUI = (() => {
       else humanCount++;
 
       rowsHtml += `
-        <div class="player-setup-row">
-          <span class="player-dot" style="background:${PLAYER_COLORS[i]}"></span>
-          <input
-            type="text"
-            maxlength="14"
-            value="${esc(setupState.names[i])}"
-            data-player-name-idx="${i}"
-            placeholder="玩家 ${i + 1} 名稱"
-          />
+        <div class="seat-row-v2">
+          <div class="seat-name-cell">
+            <span class="seat-color-dot" style="background:${PLAYER_COLORS[i]};box-shadow:0 0 8px ${PLAYER_COLORS[i]}66;"></span>
+            <input
+              type="text"
+              class="seat-name-input"
+              maxlength="14"
+              value="${esc(setupState.names[i])}"
+              data-player-name-idx="${i}"
+              placeholder="玩家 ${i + 1}"
+              aria-label="玩家 ${i + 1} 名稱"
+            />
+          </div>
 
-          <div class="seg-toggle" role="group" aria-label="玩家 ${i + 1} 真人或 AI 切換">
+          <div class="seat-toggle-group mode-group" role="group" aria-label="玩家 ${i + 1} 真人或 AI 切換">
             <button
               type="button"
-              class="seg-btn ${!isAI ? 'active-human' : ''}"
+              class="seat-pill-btn ${!isAI ? 'is-active-human' : ''}"
               data-set-ai-idx="${i}"
               data-set-ai-val="0"
-            >👤 真人</button>
+            >${humanIconSvg}<span>真人</span></button>
             <button
               type="button"
-              class="seg-btn ${isAI ? 'active-ai' : ''}"
+              class="seat-pill-btn ${isAI ? 'is-active-ai' : ''}"
               data-set-ai-idx="${i}"
               data-set-ai-val="1"
               ${n === 1 ? 'disabled title="1 人局固定為真人調查員"' : ''}
-            >🤖 AI</button>
+            >${aiIconSvg}<span>AI</span></button>
           </div>
 
-          <div class="seg-toggle" role="group" aria-label="玩家 ${i + 1} 角色定位切換">
+          <div class="seat-toggle-group role-group" role="group" aria-label="玩家 ${i + 1} 角色定位切換">
             <button
               type="button"
-              class="seg-btn ${isCap ? 'active-cap' : ''}"
+              class="seat-pill-btn ${isCap ? 'is-active-cap' : ''}"
               data-set-cap-idx="${i}"
               title="隊長：8 HP、同地承傷與治療、多人局禁入聖堂樓閣（全隊固定 1 名）"
-            >👑 隊長 (8HP)</button>
+            >${crownIconSvg}<span>隊長 (8HP)</span></button>
             <button
               type="button"
-              class="seg-btn ${!isCap ? 'active-member' : ''}"
+              class="seat-pill-btn ${!isCap ? 'is-active-member' : ''}"
               data-set-member-idx="${i}"
               ${isCap ? 'disabled title="全隊至少且只能有 1 名隊長；請點選其他座位的「隊長」以轉移"' : ''}
-            >其他調查員 (6HP)</button>
+            ><span>其他調查員 (6HP)</span></button>
           </div>
         </div>
       `;
@@ -673,113 +679,123 @@ const GameUI = (() => {
     const capName = setupState.names[setupState.captainIndex] || `玩家 ${setupState.captainIndex + 1}`;
     const mixText =
       n === 1
-        ? `1 真人（隊長：${capName}）｜共同牌庫 37 張（無幫助卡）｜第 1 次抽乾觸發結局 2`
-        : `${humanCount} 真人 ＋ ${aiCount} AI｜隊長：${capName}（8 HP，禁入聖堂樓閣）｜共同牌庫 49 張｜第 ${
+        ? `1 真人（隊長：${capName}，8 HP） ｜ 共同牌庫 37 張（無幫助卡） ｜ 第 1 次抽乾觸發結局 2`
+        : `${humanCount} 真人 + ${aiCount} AI  |  隊長：${capName}（8 HP，禁入聖堂樓閣） |  共同牌庫 49 張  |  第 ${
             n <= 2 ? '1' : '2'
           } 次抽乾觸發結局 2`;
 
     appEl.innerHTML = `
-      <main class="setup-screen screen-enter" id="setup-screen">
+      <main class="setup-screen setup-v2 screen-enter" id="setup-screen">
         <div class="setup-ambient-bg" aria-hidden="true">
           <img src="${esc(SCENE_IMAGES.titleVillage)}" alt="" />
         </div>
-        <div class="setup-shell">
-          <section class="setup-hero">
-            <div class="setup-kicker">1951 • Pont-Saint-Esprit • Card Codex &amp; Roster</div>
-            <h1 class="setup-title">1951：被詛咒的麵包</h1>
-            <p class="setup-subtitle">
-              五位身懷隱秘的調查員即將踏入河谷小鎮。點選下方人物卡可高清翻閱，或開啟分類圖鑑瀏覽全套 39 張實體卡面。
-            </p>
 
-            <!-- 焦點區：5 張代表性人物／身分辨認卡牌 -->
-            <div class="setup-roles-showcase">
-              <div class="showcase-label-row">
-                <span>${SVG_ICONS.roles} 人物與身分辨認卡（5 張）</span>
-                <span class="showcase-hint">點擊卡面放大與左右翻閱</span>
+        <div class="setup-v2-shell">
+          <!-- 頂部抬頭列：左標題＋巴洛克卷草｜右「遊戲說明書」與「返回封面」 -->
+          <header class="setup-masthead">
+            <div class="setup-brand-block">
+              <div class="setup-v2-kicker">1951 • PONT-SAINT-ESPRIT</div>
+              <div class="setup-v2-title-row">
+                <h1 class="setup-v2-title">1951：被詛咒的麵包</h1>
+                <svg class="title-flourish-svg" viewBox="0 0 66 44" fill="none" aria-hidden="true">
+                  <path d="M2 22h22c8 0 13-7 10-13-2.5-5-9.5-3-9 2.5.4 4.5 5 6.5 10 4.5 6-2.5 11-1 15 6-4 7-9 8.5-15 6-5-2-9.6 0-10 4.5-.5 5.5 6.5 7.5 9 2.5 3-6-2-13-10-13" stroke="#c59b5f" stroke-width="1.6" stroke-linecap="round"/>
+                  <circle cx="57" cy="22" r="2.6" fill="#e6c483"/>
+                </svg>
               </div>
-              <div class="setup-roles-fan" aria-label="五張人物與身分辨認卡">
-                ${roleCards
-                  .map(
-                    (c, idx) => `
-                  <div
-                    class="card-frame role-fan-card"
-                    data-role-preview-idx="${idx}"
-                    data-zoom-src="${esc(c.src)}"
-                    data-zoom-title="${esc(c.title)}"
-                    title="${esc(c.title)}（點擊放大並左右翻閱）"
-                  >
-                    ${cardImgHtml(c.src, c.title)}
+              <div class="setup-v2-underline" aria-hidden="true"></div>
+              <p class="setup-v2-subtitle">五位身懷隱秘的調查員即將踏入河谷小鎮。</p>
+            </div>
+
+            <div class="setup-top-actions">
+              <button type="button" class="ornate-top-btn" id="btn-setup-open-manual">
+                ${SVG_ICONS.book}<span>遊戲說明書</span>
+              </button>
+              <button type="button" class="ornate-top-btn" id="btn-back-title">
+                <span>← 返回封面</span>
+              </button>
+            </div>
+          </header>
+
+          <!-- 主體左右雙欄：左五位調查員主視覺框＋羊皮紙綬帶｜右對戰與角色設定面板 -->
+          <div class="setup-two-col">
+            <section class="setup-artwork-col">
+              <div class="ornate-frame setup-artwork-frame">
+                <span class="orn-corner tl">${cornerFiligreeSvg}</span>
+                <span class="orn-corner tr">${cornerFiligreeSvg}</span>
+                <span class="orn-corner bl">${cornerFiligreeSvg}</span>
+                <span class="orn-corner br">${cornerFiligreeSvg}</span>
+
+                <div class="setup-artwork-inner" id="btn-artwork-codex" title="點擊瀏覽 5 張角色原卡與全套 39 張卡牌圖鑑">
+                  <img
+                    class="setup-artwork-img"
+                    src="${esc(SCENE_IMAGES.setupInvestigators)}"
+                    alt="五位調查員：隊長・清醒的調查員・偏執的記錄者・古神的狂信徒・冷酷的現實主義者"
+                    loading="eager"
+                    decoding="sync"
+                  />
+                  <div class="setup-artwork-vignette" aria-hidden="true"></div>
+                  <button type="button" class="artwork-codex-chip" id="btn-setup-open-codex">
+                    ${SVG_ICONS.cards} 瀏覽 39 張原卡圖鑑
+                  </button>
+                </div>
+
+                <!-- 底部做舊羊皮紙綬帶（對齊設計圖） -->
+                <div class="setup-ribbon-banner">
+                  <span class="ribbon-tail left" aria-hidden="true"></span>
+                  <span class="ribbon-text">五位調查員：隊長・清醒的調查員・偏執的記錄者・古神的狂信徒・冷酷的現實主義者</span>
+                  <span class="ribbon-tail right" aria-hidden="true"></span>
+                </div>
+              </div>
+            </section>
+
+            <section class="ornate-frame setup-panel-ornate">
+              <span class="orn-corner tl">${cornerFiligreeSvg}</span>
+              <span class="orn-corner tr">${cornerFiligreeSvg}</span>
+              <span class="orn-corner bl">${cornerFiligreeSvg}</span>
+              <span class="orn-corner br">${cornerFiligreeSvg}</span>
+
+              <div class="setup-panel-head-bar">
+                <h2>對戰與角色設定</h2>
+              </div>
+
+              <div class="setup-panel-body">
+                <div class="setup-group-block">
+                  <div class="setup-v2-label">1. 調查員人數</div>
+                  <div class="count-picker-v2">
+                    ${[1, 2, 3, 4]
+                      .map(
+                        (num) => `
+                      <button type="button" class="count-btn-v2 ${n === num ? 'active' : ''}" data-set-count="${num}">
+                        ${num} 人局
+                      </button>
+                    `
+                      )
+                      .join('')}
                   </div>
-                `
-                  )
-                  .join('')}
+                </div>
+
+                <div class="setup-group-block seats-block">
+                  <div class="setup-v2-label">2. 席次設定（真人／AI 與唯一隊長）</div>
+                  <div class="seat-rows-stack">${rowsHtml}</div>
+                </div>
+
+                <div class="setup-summary-plaque">
+                  ${esc(mixText)}
+                  ${
+                    n > 1 && humanCount === 0
+                      ? '<div class="setup-all-ai-tip">提示：目前為全 AI 觀戰局，可隨時將任一座位切回【真人】。</div>'
+                      : ''
+                  }
+                </div>
+
+                <button type="button" class="btn-lantern-cta" id="btn-start-game">
+                  <span class="cta-lantern" aria-hidden="true">${MINI_LANTERN_SVG}</span>
+                  <span class="cta-text">點亮提燈・正式開始遊戲</span>
+                  <span class="cta-lantern" aria-hidden="true">${MINI_LANTERN_SVG}</span>
+                </button>
               </div>
-            </div>
-
-            <!-- 卡牌分類圖鑑入口 -->
-            <div class="codex-entry-panel">
-              <div class="showcase-label-row">
-                <span>${SVG_ICONS.book} 全套卡牌分類圖鑑（39 張原圖）</span>
-                <span class="showcase-hint">點選類別開啟圖鑑</span>
-              </div>
-              <div class="codex-entry-grid">
-                ${categories
-                  .map(
-                    (cat) => `
-                  <button type="button" class="codex-entry-btn" data-open-codex="${cat.id}">
-                    <span class="codex-entry-ico">${cat.icon}</span>
-                    <span class="codex-entry-name">${esc(cat.label)}</span>
-                    <span class="codex-entry-count">${cat.cards.length}</span>
-                  </button>
-                `
-                  )
-                  .join('')}
-              </div>
-            </div>
-          </section>
-
-          <section class="setup-card glass-panel">
-            <div class="setup-card-top">
-              <div class="setup-panel-heading">對戰與角色設定</div>
-              <div style="display:flex;align-items:center;gap:6px;">
-                <button type="button" class="btn-ghost btn-sm" id="btn-setup-open-manual">📖 遊戲說明書</button>
-                <button type="button" class="btn-ghost btn-sm" id="btn-back-title">← 返回封面</button>
-              </div>
-            </div>
-
-            <div>
-              <div class="setup-section-label">1. 調查人數</div>
-              <div class="count-picker">
-                ${[1, 2, 3, 4]
-                  .map(
-                    (num) => `
-                  <button type="button" class="count-btn ${n === num ? 'active' : ''}" data-set-count="${num}">
-                    ${num} 人局
-                  </button>
-                `
-                  )
-                  .join('')}
-              </div>
-            </div>
-
-            <div>
-              <div class="setup-section-label">2. 席次設定（真人／AI 與唯一隊長）</div>
-              <div class="player-rows">${rowsHtml}</div>
-            </div>
-
-            <div class="setup-meta-note">
-              ${esc(mixText)}
-              ${
-                n > 1 && humanCount === 0
-                  ? '<br/><span style="color:#f0a8b2;">提示：目前為全 AI 觀戰局，可隨時將任一座位切回【真人】。</span>'
-                  : ''
-              }
-            </div>
-
-            <button type="button" class="btn-gold start-game-btn" id="btn-start-game">
-              點亮提燈・正式開始遊戲
-            </button>
-          </section>
+            </section>
+          </div>
         </div>
       </main>
     `;
@@ -790,9 +806,27 @@ const GameUI = (() => {
       setupManualBtn.addEventListener('click', () => openGameManual());
     }
 
+    const openRolesCodex = () => {
+      SoundFX.playSoftClick();
+      uiState.codexCategory = 'roles';
+      renderCodexOverlay();
+    };
+    const codexChipBtn = document.getElementById('btn-setup-open-codex');
+    if (codexChipBtn) {
+      codexChipBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openRolesCodex();
+      });
+    }
+    const artworkEl = document.getElementById('btn-artwork-codex');
+    if (artworkEl) {
+      artworkEl.addEventListener('click', openRolesCodex);
+    }
+
     document.getElementById('btn-back-title').addEventListener('click', () => {
       SoundFX.playSoftClick();
       uiState.codexCategory = null;
+      closeGameManual();
       const el = document.getElementById('setup-screen');
       if (el) el.classList.add('screen-leave');
       setTimeout(() => renderTitle(), 350);
@@ -831,24 +865,10 @@ const GameUI = (() => {
       });
     });
 
-    appEl.querySelectorAll('[data-role-preview-idx]').forEach((el) => {
-      el.addEventListener('click', () => {
-        const idx = Number(el.dataset.rolePreviewIdx);
-        openLightbox(roleCards[idx].src, roleCards[idx].title, roleCards, idx);
-      });
-    });
-
-    appEl.querySelectorAll('[data-open-codex]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        SoundFX.playSoftClick();
-        uiState.codexCategory = btn.dataset.openCodex;
-        renderCodexOverlay();
-      });
-    });
-
     document.getElementById('btn-start-game').addEventListener('click', () => {
       SoundFX.playSoftClick();
       uiState.codexCategory = null;
+      closeGameManual();
       currentScreen = 'game';
       GameEngine.startGame({
         playerCount: setupState.playerCount,
@@ -4546,6 +4566,7 @@ const GameUI = (() => {
     const priorityUrls = Array.from(
       new Set([
         SCENE_IMAGES.titleVillage,
+        SCENE_IMAGES.setupInvestigators,
         CARD_IMAGES.cardBack,
         // 優先預載弱點卡、階段卡、結局卡與 5 張人物卡，確保任何彈窗與圖鑑瞬間零閃爍
         CARD_IMAGES.weak_burn,
