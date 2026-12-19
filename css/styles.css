@@ -7698,6 +7698,444 @@ button.title-audio-btn.is-audio-off,
   background: rgba(28, 22, 25, 0.86);
 }
 
+/* =========================================================
+   牌桌主畫面 Tabletop V2 佈局與元件精修（100dvh 鎖定、零白邊、對齊最新設計圖）
+   ========================================================= */
+
+/* 1. 頂列「📖 遊戲說明書」清晰標籤鈕 */
+button.icon-pill-btn {
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: linear-gradient(180deg, rgba(40, 48, 56, 0.94), rgba(23, 28, 34, 0.96));
+  border: 1.5px solid rgba(197, 155, 95, 0.54);
+  color: #efe1c6;
+  font-family: var(--font-serif);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(235, 202, 144, 0.2);
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
+}
+
+button.icon-pill-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(64, 54, 38, 0.95), rgba(34, 29, 21, 0.98));
+  border-color: #ecc67e;
+  color: #f9ebd0;
+  transform: translateY(-1px);
+}
+
+/* 2. 主舞台三欄微調：略增左側欄寬以徹底杜絕地點名稱截斷 */
+.mockup-arena {
+  grid-template-columns: clamp(222px, 17.2vw, 254px) minmax(0, 1fr) clamp(226px, 17.6vw, 268px);
+}
+
+/* 3. 左側角色列：對應身分辨認卡插畫頭像＋清晰兩行狀態（嚴禁 … 截斷） */
+.inv-avatar .role-portrait-crop {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  transform: scale(1.18);
+  transform-origin: center 22%;
+  display: block;
+}
+
+.rail-player-card {
+  padding: 7px 9px;
+  gap: 9px;
+}
+
+.rail-card-body {
+  gap: 3px;
+}
+
+.rail-player-name {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.rail-stat-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  font-size: 11.5px;
+  line-height: 1.25;
+  color: #e6dac4;
+}
+
+.rail-stat-row.row-primary {
+  justify-content: space-between;
+}
+
+.rail-stat-row.row-secondary {
+  gap: 6px;
+  font-size: 10.5px;
+  color: rgba(216, 204, 184, 0.9);
+  white-space: nowrap;
+}
+
+.rail-clue-chip,
+.rail-hand-chip,
+.rail-loc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.rail-clue-chip .ui-ico,
+.rail-loc-chip .ui-ico {
+  width: 10px;
+  height: 10px;
+  color: var(--gold-bright);
+  flex-shrink: 0;
+}
+
+.rail-loc-chip {
+  color: #edd5a5;
+  font-weight: 600;
+}
+
+/* 整合於左側目前行動者卡下方的「★ 輪到你的回合」／「🤖 行動中＋快轉」 */
+.rail-hanging-tab.active {
+  padding: 3px 14px 4px;
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rail-hanging-tab.active.is-ai {
+  background: linear-gradient(180deg, #273440 0%, #19212a 100%);
+  border-color: #9dc0d8;
+  color: #dcebf5;
+}
+
+button.rail-ff-btn {
+  padding: 1px 7px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: linear-gradient(180deg, rgba(197, 155, 95, 0.34), rgba(114, 82, 38, 0.72));
+  border: 1px solid #ecc67c;
+  color: #faf0d8;
+  line-height: 1.35;
+}
+
+button.rail-ff-btn:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(224, 182, 114, 0.5), rgba(140, 102, 46, 0.85));
+  border-color: #f6dc9c;
+}
+
+/* 4. 中央雕刻石板版圖：無底部橫幅干擾，獨立左上階段 1 卡與 8 張地點卡完整留白＋卡底鎖定線索徽章 */
+.stone-map-slab {
+  padding: 8px 14px 8px;
+}
+
+.stone-map-slab .map-stage {
+  gap: clamp(6px, 1vh, 12px) clamp(8px, 1.15vw, 20px);
+}
+
+.stone-map-slab .stage-board-node {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: start;
+  justify-self: center;
+  padding-top: 2px;
+  gap: 4px;
+}
+
+.stone-map-slab .stage-board-card {
+  height: clamp(78px, 13.6vh, 118px);
+}
+
+.stone-map-slab .location-node {
+  overflow: visible;
+  gap: 4px;
+}
+
+.stone-map-slab .location-card-wrap {
+  height: clamp(86px, 15.6vh, 136px);
+}
+
+.stone-map-slab .location-card-wrap.is-check-target {
+  border-color: #f2cf88;
+  box-shadow:
+    0 0 0 2px rgba(242, 207, 136, 0.78),
+    0 0 24px rgba(224, 174, 86, 0.52),
+    0 10px 24px rgba(0, 0, 0, 0.82);
+}
+
+/* 鎖定於卡片底部：min-height + flex-shrink: 0，確保 8 個地點線索徽章絕不漏顯示或被擠壓 */
+.loc-under-strip {
+  min-height: 22px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;
+  gap: 4px;
+  position: relative;
+  z-index: 4;
+}
+
+.loc-under-pill {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  padding: 2px 7px;
+}
+
+/* 5. 調查員緊湊圓形頭像徽章列（固定於所處地點卡底部，不遮擋頂部卡名） */
+.board-pawn.avatar-token {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 16;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  pointer-events: none;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.85));
+}
+
+.board-pawn.avatar-token.is-active {
+  z-index: 22;
+}
+
+.token-crown {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 10px;
+  line-height: 1;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.95));
+  z-index: 3;
+}
+
+.token-portrait-ring {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid var(--pawn-color, #d8b574);
+  background: #181c20;
+  box-shadow: 0 0 0 1px rgba(14, 17, 21, 0.95), 0 3px 8px rgba(0, 0, 0, 0.72);
+  display: block;
+}
+
+.board-pawn.avatar-token.is-active .token-portrait-ring {
+  border-color: #f7d992;
+  box-shadow: 0 0 10px rgba(242, 200, 108, 0.85), 0 0 0 1px rgba(18, 14, 8, 0.95);
+}
+
+.token-portrait-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 18%;
+  transform: scale(1.3);
+  transform-origin: center 20%;
+  display: block;
+}
+
+.token-name-pill {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(14, 18, 23, 0.94);
+  border: 1px solid rgba(197, 155, 95, 0.56);
+  color: #f3e4c7;
+  font-family: var(--font-serif);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.board-pawn.avatar-token.is-active .token-name-pill {
+  background: rgba(46, 36, 20, 0.96);
+  border-color: #f3d28e;
+  color: #fcf1d8;
+}
+
+/* 6. 右側檢定區與目標地點燈籠金高亮連結 */
+.route-check-link-glow {
+  fill: none;
+  stroke: rgba(235, 186, 94, 0.36);
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+.route-check-link-glow.subtle {
+  stroke: rgba(235, 186, 94, 0.2);
+  stroke-width: 5;
+}
+.route-check-link {
+  fill: none;
+  stroke: #f3d28e;
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+  stroke-linecap: round;
+}
+.route-check-link.subtle {
+  stroke: rgba(232, 189, 110, 0.68);
+  stroke-width: 1.5;
+}
+
+.dice-tray-module.is-target-linked {
+  border-color: rgba(235, 192, 112, 0.72);
+  box-shadow:
+    0 0 20px rgba(214, 162, 74, 0.22),
+    0 12px 26px rgba(0, 0, 0, 0.65);
+}
+
+.dice-tray-footer.is-target-linked {
+  border-color: rgba(235, 192, 112, 0.62);
+}
+
+.tray-target-line {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-family: var(--font-serif);
+  font-size: 11px;
+  font-weight: 700;
+  color: #ebd4a7;
+  margin-top: 2px;
+}
+
+.tray-target-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f0ca7d;
+  box-shadow: 0 0 8px rgba(240, 202, 125, 0.9);
+  flex-shrink: 0;
+}
+
+/* 7. 底部行動按鈕區分：推薦（燈籠金）／可用／不可用（降低對比並標示原因） */
+.dock-action-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.dock-action-btn .act-main {
+  font-weight: 700;
+}
+
+.dock-action-btn .act-sub {
+  font-size: 11px;
+  opacity: 0.88;
+}
+
+button.dock-action-btn.is-recommended {
+  background: linear-gradient(180deg, rgba(206, 162, 86, 0.92) 0%, rgba(148, 108, 46, 0.96) 100%);
+  border: 1.5px solid #f7dc9c;
+  color: #1c150c;
+  box-shadow:
+    0 0 18px rgba(226, 178, 92, 0.44),
+    inset 0 1px 0 rgba(254, 240, 204, 0.62);
+}
+
+button.dock-action-btn.is-recommended .act-sub {
+  color: #2f2210;
+  font-weight: 700;
+}
+
+button.dock-action-btn.is-recommended:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(224, 180, 102, 0.98) 0%, rgba(168, 124, 54, 0.98) 100%);
+  border-color: #fce6b2;
+  filter: brightness(1.05);
+}
+
+button.dock-action-btn.is-disabled-action,
+button.dock-action-btn:disabled {
+  opacity: 0.44;
+  filter: grayscale(0.32);
+  background: rgba(24, 29, 34, 0.8);
+  border-color: rgba(145, 138, 124, 0.24);
+  color: rgba(196, 188, 174, 0.72);
+  box-shadow: none;
+}
+
+button.dock-action-btn.is-disabled-action .act-sub {
+  font-size: 10px;
+  color: rgba(212, 168, 152, 0.86);
+}
+
+/* 8. 放大手牌並確保 iPad 橫向安全留白、不貼邊、不裁切 */
+.dock-hand {
+  padding-right: 10px;
+}
+
+.dock-hand .hand-strip {
+  padding: 4px 16px 6px 12px;
+  gap: 10px;
+}
+
+.dock-hand .hand-card-slot .card-frame {
+  height: clamp(102px, 15.4vh, 138px);
+}
+
+/* iPad 橫向專屬精修（1024px ~ 1220px）：確保 100dvh 鎖定、無截斷、手牌與地點徽章不裁切 */
+@media (max-width: 1220px) and (min-width: 960px) {
+  .mockup-arena {
+    grid-template-columns: 214px minmax(0, 1fr) 216px;
+    gap: 8px;
+  }
+  .inv-avatar.size-rail {
+    width: 44px;
+    height: 48px;
+  }
+  .rail-player-card {
+    padding: 5px 7px;
+    gap: 7px;
+  }
+  .rail-stat-row.row-secondary {
+    font-size: 10px;
+    gap: 4px;
+  }
+  .stone-map-slab .stage-board-card {
+    height: clamp(72px, 12.6vh, 102px);
+  }
+  .stone-map-slab .location-card-wrap {
+    height: clamp(80px, 14.4vh, 118px);
+  }
+  .bottom-player-dock {
+    grid-template-columns: minmax(215px, 1.05fr) 104px minmax(168px, 0.82fr) minmax(240px, 1.32fr);
+    gap: 8px;
+    padding: 6px 12px;
+  }
+  .dock-hand {
+    padding-right: 8px;
+  }
+  .dock-hand .hand-strip {
+    padding: 2px 14px 4px 8px;
+    gap: 8px;
+  }
+  .dock-hand .hand-card-slot .card-frame {
+    height: clamp(92px, 13.8vh, 120px);
+  }
+}
+
+
 
 
 

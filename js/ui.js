@@ -1374,19 +1374,36 @@ const GameUI = (() => {
     '<svg viewBox="0 0 64 64" class="avatar-svg" aria-hidden="true"><path d="M10 58c2-15 8-22 22-22s20 7 22 22H10z" fill="currentColor" opacity="0.9"/><path d="M20 35c-1-12 4-22 12-22s13 10 12 22c-3-3-7-4-12-4s-9 1-12 4z" fill="#14181c" stroke="currentColor" stroke-width="1.6"/><circle cx="32" cy="27" r="7.5" fill="currentColor"/></svg>',
   ];
 
+  // 依座位與隊長身分指派對應身分辨認卡插畫頭像（不洩漏階段二秘密陣營，同時取代單色剪影）
+  function getPlayerPortraitSrc(player) {
+    if (!player) return CARD_IMAGES.role_captain;
+    if (player.isCaptain) {
+      return UI_ASSET_IMAGES?.avatars?.captain || CARD_IMAGES.role_captain;
+    }
+    const customSeat = UI_ASSET_IMAGES?.avatars?.[`seat${player.index}`];
+    if (customSeat) return customSeat;
+    const investigatorPool = [
+      CARD_IMAGES.role_investigator,
+      CARD_IMAGES.role_realist,
+      CARD_IMAGES.role_chronicler,
+      CARD_IMAGES.role_cultist,
+    ];
+    return investigatorPool[player.index % investigatorPool.length] || CARD_IMAGES.role_investigator;
+  }
+
   function renderAvatarHtml(player, size = 'md') {
-    const customUrl =
-      (player.isCaptain && UI_ASSET_IMAGES?.avatars?.captain) ||
-      UI_ASSET_IMAGES?.avatars?.[`seat${player.index}`] ||
-      null;
-    const svg = NOIR_AVATAR_SVGS[player.isCaptain ? 0 : (player.index % 3) + 1] || NOIR_AVATAR_SVGS[0];
+    const portraitUrl = getPlayerPortraitSrc(player);
     return `
       <div class="inv-avatar size-${size} ${player.isCaptain ? 'is-captain' : ''}" style="--pawn-color:${player.color};">
-        ${
-          customUrl
-            ? `<img class="avatar-img" src="${esc(customUrl)}" alt="${esc(player.name)}" loading="eager" />`
-            : svg
-        }
+        <img
+          class="avatar-img role-portrait-crop"
+          src="${esc(portraitUrl)}"
+          data-orig-src="${esc(portraitUrl)}"
+          alt="${esc(player.name)}"
+          loading="eager"
+          decoding="sync"
+          onerror="window.__onCardImgError(this)"
+        />
         ${player.isCaptain ? '<span class="avatar-crown" title="隊長（8 HP・同地承傷與治療）">👑</span>' : ''}
       </div>
     `;
@@ -1552,30 +1569,32 @@ const GameUI = (() => {
       }
     }
 
-    // 左側直排玩家狀態卡（精準對齊參考圖：方形銅框頭像、姓名／隊長標記、愛心 HP、皇冠、AP、懸掛式「✦ 目前回合 ✦」金框）
+    // 左側直排玩家狀態卡：採用對應身分辨認卡插畫頭像＋清晰兩行狀態（禁止 … 截斷）＋整合「★ 輪到你的回合」於目前行動者卡內
     const leftRailPlayersHtml = state.players
       .map((p) => {
         const isAct = p.id === active.id && state.phase === 'playing';
         const locShort = LOCATION_DEFS[p.location].shortName;
         const apShown = isAct ? p.ap : Math.max(0, 2 + p.pendingBonusAp - p.apPenaltyNext);
         const apBase = Math.max(2, apShown);
+        const pHandLimit = GameEngine.getHandLimit(p);
 
         return `
           <div class="rail-player-wrap ${isAct ? 'is-active' : ''}">
-            <article class="rail-player-card ${isAct ? 'is-active' : ''} ${p.dead ? 'is-dead' : ''}" data-rail-player="${p.id}" title="${esc(p.name)}｜${p.isCaptain ? '隊長' : '調查員'}｜位於 ${esc(LOCATION_DEFS[p.location].name)}｜線索 ${p.clues}｜手牌 ${p.hand.length}/${GameEngine.getHandLimit(p)}">
+            <article class="rail-player-card ${isAct ? 'is-active' : ''} ${p.dead ? 'is-dead' : ''}" data-rail-player="${p.id}" title="${esc(p.name)}｜${p.isCaptain ? '隊長' : '調查員'}｜位於 ${esc(LOCATION_DEFS[p.location].name)}｜線索 ${p.clues}｜手牌 ${p.hand.length}/${pHandLimit}">
               ${renderAvatarHtml(p, 'rail')}
               <div class="rail-card-body">
                 <div class="rail-name-line">
                   <span class="rail-player-name">${esc(p.name)}${p.isCaptain ? ' <small class="cap-paren">(隊長)</small>' : ''}</span>
                   ${p.isAI ? '<span class="rail-ai-chip">AI</span>' : ''}
                 </div>
-                <div class="rail-hp-line">
+                <div class="rail-stat-row row-primary">
                   <span class="rail-heart-stat">${SVG_ICONS.heart} <strong>${p.hp}/${p.maxHp}</strong></span>
-                  ${p.isCaptain ? '<span class="rail-crown-ico" title="隊長：同地承傷與治療">👑</span>' : ''}
-                </div>
-                <div class="rail-ap-line">
                   <span class="rail-ap-text">AP <strong>${isAct ? `${apShown}/${apBase}` : apShown}</strong></span>
-                  <span class="rail-mini-meta" title="持有線索／手牌／地點">🔍${p.clues}・🃏${p.hand.length}・${esc(locShort)}</span>
+                </div>
+                <div class="rail-stat-row row-secondary">
+                  <span class="rail-clue-chip" title="持有線索">${SVG_ICONS.clue} <strong>${p.clues}</strong></span>
+                  <span class="rail-hand-chip" title="手牌張數">手牌 <strong>${p.hand.length}/${pHandLimit}</strong></span>
+                  <span class="rail-loc-chip" title="目前地點">${SVG_ICONS.pin} ${esc(locShort)}</span>
                 </div>
               </div>
             </article>
@@ -1585,7 +1604,9 @@ const GameUI = (() => {
                 : p.escaped
                 ? '<div class="rail-hanging-tab escaped">✦ 已逃離</div>'
                 : isAct
-                ? '<div class="rail-hanging-tab active">✦ 目前回合 ✦</div>'
+                ? p.isAI
+                  ? `<div class="rail-hanging-tab active is-ai"><span>🤖 行動中</span><button type="button" class="rail-ff-btn" id="btn-ai-fast-forward-board">⏩ 快轉</button></div>`
+                  : `<div class="rail-hanging-tab active">★ 輪到你的回合</div>`
                 : ''
             }
           </div>
@@ -1616,11 +1637,12 @@ const GameUI = (() => {
       stageShortProgress = `祭壇 4D6`;
     }
 
-    // 中央石板版圖：8 張原圖地點卡（3:4 零白邊）＋卡面下方狀態／線索／隊長禁入／終局地點標牌
+    // 中央石板版圖：8 張原圖地點卡（3:4 零白邊）；所有地點皆由 state.locations[locId].clues 動態渲染放大鏡線索數量徽章
     const activeFb = rollFeedback && rollFeedback.until > Date.now() ? rollFeedback : null;
     const mapNodesHtml = LOCATION_ORDER.map((locId, idx) => {
       const def = LOCATION_DEFS[locId];
       const locState = state.locations[locId];
+      const clueCount = Number.isFinite(locState?.clues) ? locState.clues : 0;
       const isCurrent = active.location === locId && !active.dead && !active.escaped;
       const moveCheck = !isBlocked ? GameEngine.canMoveTo(active, locId) : { ok: false };
       const isCaptainBlocked = locId === 'attic' && active.isCaptain && state.players.length > 1;
@@ -1634,12 +1656,12 @@ const GameUI = (() => {
             : ''
           : '';
 
-      // 卡下方精緻標牌（對齊參考圖：隊長禁入、終局地點、🔍 ×N 剩餘線索）
-      const subBadges = [];
+      // 全部 8 個地點皆統一由 location.clues 動態渲染放大鏡徽章（並以 min-height + flex-shrink: 0 鎖定卡底，絕不遺漏或被擠壓）
+      const subBadges = [
+        `<span class="loc-under-pill clues" data-loc-clues="${clueCount}" data-loc-id="${locId}">${SVG_ICONS.clue} ×${clueCount}</span>`,
+      ];
       if (locId === 'altar') {
         subBadges.push('<span class="loc-under-pill end">終局地點</span>');
-      } else {
-        subBadges.push(`<span class="loc-under-pill clues">${SVG_ICONS.clue} ×${locState.clues}</span>`);
       }
       if (locId === 'attic') {
         subBadges.push(`<span class="loc-under-pill forbid ${isCaptainBlocked ? 'is-active' : ''}">隊長禁入</span>`);
@@ -1654,7 +1676,7 @@ const GameUI = (() => {
       return `
         <div class="location-node" data-loc-node="${locId}" style="grid-column:${def.col};grid-row:${def.row};">
           <div
-            class="card-frame living-card location-card-wrap ${isCurrent ? 'is-current' : ''} ${moveCheck.ok ? 'is-reachable' : ''} ${isCaptainBlocked ? 'is-forbidden' : ''} ${locFxCls}"
+            class="card-frame living-card location-card-wrap ${isCurrent ? 'is-current is-check-target' : ''} ${moveCheck.ok ? 'is-reachable' : ''} ${isCaptainBlocked ? 'is-forbidden' : ''} ${locFxCls}"
             style="--anim-delay:${delaySec}s;"
             data-loc-click="${locId}"
             data-zoom-src="${esc(def.image)}"
@@ -1664,33 +1686,40 @@ const GameUI = (() => {
             ${cardImgHtml(def.image, def.name)}
             <button type="button" class="loc-zoom-btn" data-loc-zoom="${locId}" title="放大檢視地點卡">🔍</button>
           </div>
-          <div class="loc-under-strip">${subBadges.join('')}</div>
+          <div class="loc-under-strip" data-loc-strip="${locId}">${subBadges.join('')}</div>
         </div>
       `;
     }).join('');
 
-    // 立體棋子徽章層（對齊參考圖：立體西洋棋子造型＋名稱標籤，停放於地點卡面上方）
+    // 調查員緊湊頭像徽章列（固定於所處地點卡底部邊緣，不遮擋頂部卡名與主插畫，移動時平滑滑行）
     const pawnsHtml = state.players
       .filter((p) => !p.dead && !p.escaped)
-      .map(
-        (p) => `
+      .map((p) => {
+        const portraitUrl = getPlayerPortraitSrc(p);
+        return `
         <div
-          class="board-pawn chess-pawn ${p.id === active.id ? 'is-active' : ''}"
+          class="board-pawn avatar-token ${p.id === active.id ? 'is-active' : ''} ${p.isCaptain ? 'is-captain' : ''}"
           data-pawn-id="${p.id}"
           data-pawn-loc="${p.location}"
           style="--pawn-color:${p.color};"
           title="${esc(p.name)}（${p.isCaptain ? '隊長' : '調查員'}）"
         >
-          <span class="chess-pawn-fig" aria-hidden="true">
-            <svg viewBox="0 0 24 28" class="pawn-svg">
-              <circle cx="12" cy="7" r="4.5" fill="var(--pawn-color)" stroke="#f3e5c8" stroke-width="1.3"/>
-              <path d="M7.5 13.5 C8.5 11.5, 15.5 11.5, 16.5 13.5 L15 20 L18.5 24.5 L5.5 24.5 L9 20 Z" fill="var(--pawn-color)" stroke="#f3e5c8" stroke-width="1.2" stroke-linejoin="round"/>
-            </svg>
+          ${p.isCaptain ? '<span class="token-crown" aria-hidden="true">👑</span>' : ''}
+          <span class="token-portrait-ring">
+            <img
+              class="token-portrait-img"
+              src="${esc(portraitUrl)}"
+              data-orig-src="${esc(portraitUrl)}"
+              alt="${esc(p.name)}"
+              loading="eager"
+              decoding="sync"
+              onerror="window.__onCardImgError(this)"
+            />
           </span>
-          <span class="chess-pawn-label">${p.isCaptain ? '👑' : ''}${esc(p.name)}</span>
+          <span class="token-name-pill">${esc(p.name)}</span>
         </div>
-      `
-      )
+      `;
+      })
       .join('');
 
     // 側區：共同牌庫與棄牌堆
@@ -1930,44 +1959,77 @@ const GameUI = (() => {
         </svg>`;
 
     const activeRoleShort = active.isCaptain ? '隊長' : active.isAI ? 'AI 調查員' : '調查員';
-    const turnBannerText = isAiTurn
-      ? `🤖 ${esc(active.name)} 行動中`
-      : hasMultipleHumans
-      ? `✦ 輪到 ${esc(active.name)} 的回合 ✦`
-      : '✦ 輪到你的回合 ✦';
 
-    // 核心 4 顆垂直按鈕第 3 槽：若可上繳階段線索且無掉落線索可拾取，自動優先顯示「上繳線索」
+    // 精簡不可用原因短標（不可用時降低對比並直接標示原因）
+    const moveShortReason = isAiTurn
+      ? 'AI回合'
+      : state.stage === 1 && !state.stage1Submitted && active.location === 'hospital' && active.ignoreRestrictionCharges <= 0
+      ? '需先離院'
+      : active.ap < 1 && !active.freeMoveThisTurn
+      ? 'AP不足'
+      : '無可移地';
+
+    const searchShortReason = isAiTurn
+      ? 'AI回合'
+      : isAtAltar
+      ? '用祭壇檢定'
+      : currLoc.clues <= 0
+      ? '已搜空'
+      : active.ap < 1
+      ? 'AP不足'
+      : '';
+
+    const pickupShortReason = isAiTurn
+      ? 'AI回合'
+      : currLoc.droppedClues <= 0
+      ? '無掉落'
+      : active.ap < 1
+      ? 'AP不足'
+      : '';
+
+    const altarShortReason = isAiTurn
+      ? 'AI回合'
+      : state.stage !== 3
+      ? '限階段三'
+      : altarCheck.reason
+      ? '條件未足'
+      : '';
+
+    // 核心 4 顆垂直按鈕：明確區分「推薦（燈籠金）」、「可用」與「不可用（低對比＋原因短標）」
     const showSubmitInSlot3 = Boolean(stageClueReq && !canPickupDropped);
+    const recommendSearch = !showSubmitInSlot3 && (isAtAltar ? canAltarAction : canSearchHere);
+    const recommendMove = !showSubmitInSlot3 && !recommendSearch && canMoveAny;
+
     const secondSlotBtnHtml = isAtAltar
       ? `<button
           type="button"
-          class="dock-action-btn ${canAltarAction ? 'is-ready' : ''}"
+          class="dock-action-btn ${canAltarAction ? 'is-ready is-recommended' : 'is-disabled-action'}"
           id="btn-act-altar"
           ${canAltarAction ? '' : 'disabled'}
           title="${esc(canAltarAction ? '於村郊祭壇擲 4D6 阻止奉獻典禮' : altarDisabledReason)}"
-        >【祭壇檢定】<span>(1AP+2索)</span></button>`
+        ><span class="act-main">【祭壇檢定】</span><span class="act-sub">${canAltarAction ? '(1AP+2索)' : esc(altarShortReason || '不可用')}</span></button>`
       : `<button
           type="button"
-          class="dock-action-btn ${canSearchHere ? 'is-ready' : ''}"
+          class="dock-action-btn ${canSearchHere ? (recommendSearch ? 'is-ready is-recommended' : 'is-ready') : 'is-disabled-action'}"
           id="btn-act-search"
           ${canSearchHere ? '' : 'disabled'}
           title="${esc(canSearchHere ? `於【${currLocDef.name}】進行 3D6 搜證（剩餘 ${currLoc.clues} 線索）` : searchDisabledReason)}"
-        >【搜證擲骰】<span>(1 AP)</span></button>`;
+        ><span class="act-main">【搜證擲骰】</span><span class="act-sub">${canSearchHere ? '(1 AP)' : esc(searchShortReason || '不可用')}</span></button>`;
 
     const thirdSlotBtnHtml = showSubmitInSlot3
       ? `<button
           type="button"
-          class="dock-action-btn is-ready is-highlight"
+          class="dock-action-btn is-ready is-recommended is-highlight"
           id="btn-act-submit"
           title="${esc(stageClueReq.label)}"
-        >【${state.stage === 1 ? '上繳線索' : '醫院獻索'}】<span>(${needStageClues} 索)</span></button>`
+        ><span class="act-main">【${state.stage === 1 ? '上繳線索' : '醫院獻索'}】</span><span class="act-sub">(${needStageClues} 索)</span></button>`
       : `<button
           type="button"
-          class="dock-action-btn ${canPickupDropped ? 'is-ready' : ''}"
+          class="dock-action-btn ${canPickupDropped ? 'is-ready' : 'is-disabled-action'}"
           id="btn-act-pickup"
           ${canPickupDropped ? '' : 'disabled'}
           title="${esc(canPickupDropped ? `拾取掉落於此的 ${currLoc.droppedClues} 個線索` : pickupDisabledReason)}"
-        >【拾取線索】<span>(1 AP)</span></button>`;
+        ><span class="act-main">【拾取線索】</span><span class="act-sub">${canPickupDropped ? '(1 AP)' : esc(pickupShortReason || '不可用')}</span></button>`;
 
     const unlockedStages = Array.isArray(state.unlockedStages) ? state.unlockedStages : [state.stage];
     const romanLabels = { 1: '一', 2: '二', 3: '三' };
@@ -1994,7 +2056,7 @@ const GameUI = (() => {
           <div class="tabletop-vignette"></div>
         </div>
 
-        <!-- 區域一（頂部）：左階段與分段團隊線索條｜中巴洛克標題徽章｜右古銅方框功能鈕 -->
+        <!-- 區域一（頂部）：左階段與團隊線索｜中遊戲標題與輪數｜右音效、遊戲說明書、設定圖示 -->
         <header class="mockup-topbar">
           <div class="stage-plaque">
             <div class="stage-plaque-top">
@@ -2027,8 +2089,8 @@ const GameUI = (() => {
             <div class="cartouche-frame">
               <h1>1951：被詛咒的麵包</h1>
               <div class="cartouche-sub">
-                <span>THE CURSED BREAD - DIGITAL TABLETOP</span>
-                <span class="cartouche-meta-dot">•</span>
+                <span>THE CURSED BREAD · DIGITAL TABLETOP</span>
+                <span class="cartouche-meta-dot">·</span>
                 <span>第 ${state.round} 輪</span>
                 ${state.lockdownRoundsLeft > 0 ? `<span class="cartouche-lockdown">⛓️ 封鎖戒嚴</span>` : ''}
               </div>
@@ -2041,19 +2103,21 @@ const GameUI = (() => {
             <button type="button" class="icon-sq-btn ${isMuted ? 'is-audio-off' : ''}" id="btn-toggle-mute" title="${isMuted ? '開啟音效與配樂' : '靜音（全部）'}" aria-label="靜音切換" aria-pressed="${isMuted ? 'true' : 'false'}">
               ${isMuted ? '🔇' : '🔊'}
             </button>
-            <button type="button" class="icon-sq-btn" id="btn-open-rules" title="遊戲說明書" aria-label="開啟遊戲說明書">📖</button>
-            <button type="button" class="icon-sq-btn" id="btn-restart-game" title="設定與重開新局">⚙️</button>
+            <button type="button" class="icon-pill-btn" id="btn-open-rules" title="開啟調查員手冊・遊戲說明書" aria-label="開啟遊戲說明書">
+              <span aria-hidden="true">📖</span><span>遊戲說明書</span>
+            </button>
+            <button type="button" class="icon-sq-btn" id="btn-restart-game" title="設定與重開新局" aria-label="設定與重開新局">⚙️</button>
           </div>
         </header>
 
         <!-- 主體三欄空間：左側直排玩家卡｜中央雕刻石板地圖｜右側骰盅・牌堆・事件框 -->
         <div class="mockup-arena">
-          <!-- 區域一（左側）：1-4 位玩家狀態卡（含懸掛式「✦ 目前回合 ✦」金框） -->
+          <!-- 區域一（左側）：1-4 位玩家狀態卡（含對應身分辨認卡插畫頭像、無截斷兩行狀態、整合式「★ 輪到你的回合」） -->
           <aside class="left-roster-rail" aria-label="調查小隊狀態">
             <div class="rail-players-stack">${leftRailPlayersHtml}</div>
           </aside>
 
-          <!-- 區域二（中央）：雕刻石板主版圖（8 張真實地點卡＋階段卡＋雙線提燈箭頭＋立體棋子＋底部回合橫幅） -->
+          <!-- 區域二（中央）：雕刻石板主版圖（獨立左上階段 1 卡＋8 張原圖地點卡與動態 location.clues 徽章＋卡底緊湊頭像徽章列） -->
           <section class="stone-map-slab" ${stoneSlabBgStyle}>
             <div class="slab-parchment-corner" aria-hidden="true"></div>
             <div class="slab-corner-lantern" aria-hidden="true">
@@ -2065,7 +2129,7 @@ const GameUI = (() => {
               <div class="map-stage" id="map-stage">
                 <svg class="map-routes-svg" id="map-routes-svg"></svg>
 
-                <!-- 左上階段任務卡（真實原圖 3:4） -->
+                <!-- 左上獨立階段任務卡（不壓住地點卡或連線箭頭） -->
                 <div class="stage-board-node">
                   <div
                     class="card-frame stage-board-card"
@@ -2086,26 +2150,11 @@ const GameUI = (() => {
                 </div>
               </div>
             </div>
-
-            <!-- 版圖下緣：雙提燈守護的「✦ 輪到你的回合 ✦」金色橫幅（AI 回合內嵌快轉按鈕） -->
-            <div class="slab-turn-banner ${isAiTurn ? 'is-ai' : 'is-human'}">
-              <span class="banner-lantern" aria-hidden="true">${MINI_LANTERN_SVG}</span>
-              <div class="banner-plaque">
-                <span class="banner-text">${turnBannerText}</span>
-                ${
-                  isAiTurn && state.phase === 'playing'
-                    ? `<button type="button" class="btn-gold btn-xs" id="btn-ai-fast-forward-board">⏩ 快轉本回合</button>`
-                    : ''
-                }
-              </div>
-              <span class="banner-lantern" aria-hidden="true">${MINI_LANTERN_SVG}</span>
-            </div>
           </section>
 
-          <!-- 區域三（右側）：上骰盅｜中並排共同牌庫＆棄牌堆｜下精簡事件框 -->
+          <!-- 區域三（右側）：上骰盅與目標地點檢定連結｜中並排共同牌庫＆棄牌堆｜下精簡事件框 -->
           <aside class="right-tools-rail">
-            <!-- 右上：皮革絲絨骰盅＋3D 圓點象牙骰 -->
-            <div class="dice-tray-module">
+            <div class="dice-tray-module ${canRollInTray ? 'is-target-linked' : ''}">
               <div class="dice-tray-plaque">骰盅</div>
               <div
                 class="dice-tray-well ${canRollInTray ? 'is-clickable' : ''} ${activeFb ? `fx-${activeFb.kind}` : ''}"
@@ -2115,13 +2164,17 @@ const GameUI = (() => {
               >
                 <div class="tray-dice-row" id="tray-dice-row">${trayDiceHtml}</div>
               </div>
-              <div class="dice-tray-footer">
+              <div class="dice-tray-footer ${canRollInTray ? 'is-target-linked' : ''}">
                 ${
                   isAtAltar
                     ? `<button type="button" class="dice-tray-trigger ${canAltarAction ? 'is-ready' : ''}" id="btn-search-loc" ${canAltarAction ? '' : 'disabled'} title="${esc(altarDisabledReason || '於祭壇擲 4D6 阻止典禮')}">4D6 祭壇檢定</button>`
                     : `<button type="button" class="dice-tray-trigger ${canSearchHere ? 'is-ready' : ''}" id="btn-search-loc" ${canSearchHere ? '' : 'disabled'} title="${esc(searchDisabledReason || '於目前地點擲 3D6 搜證')}">3D6 搜證檢定</button>`
                 }
-                ${lastRollBadgeHtml}
+                <div class="tray-target-line" title="目前檢定目標地點與門檻">
+                  <span class="tray-target-dot" aria-hidden="true"></span>
+                  <span>${esc(currLocDef.shortName)}・${esc(currLocDef.checkLabel)}</span>
+                </div>
+                ${state.lastRollSummary ? lastRollBadgeHtml : ''}
               </div>
             </div>
 
@@ -2170,7 +2223,7 @@ const GameUI = (() => {
           </aside>
         </div>
 
-        <!-- 區域四（下方）：當前玩家專屬板塊（1.頭像狀態｜2.身分辨認卡｜3.四顆核心行動鈕｜4.扇形原圖手牌） -->
+        <!-- 區域四（下方）：當前玩家專屬板塊（1.頭像狀態｜2.身分辨認卡｜3.四顆核心行動鈕｜4.放大原圖手牌） -->
         <footer class="bottom-player-dock ${!isAiTurn && state.phase === 'playing' ? 'my-turn-glow' : ''} ${shouldFlashBoardThisRender ? 'turn-flash' : ''}">
           <!-- 1. 左側：目前玩家頭像、角色、愛心 HP、AP 標記與持有線索 -->
           <section class="dock-vitals">
@@ -2230,26 +2283,26 @@ const GameUI = (() => {
             </div>
           </section>
 
-          <!-- 3. 中間：4 顆垂直排列的核心行動按鈕 -->
+          <!-- 3. 中間：4 顆垂直排列的核心行動按鈕（清楚區分推薦／可用／不可用原因） -->
           <section class="dock-actions" aria-label="核心行動">
             <button
               type="button"
-              class="dock-action-btn ${canMoveAny ? 'is-ready is-primary' : ''}"
+              class="dock-action-btn ${canMoveAny ? (recommendMove ? 'is-ready is-recommended' : 'is-ready') : 'is-disabled-action'}"
               id="btn-act-move"
               ${canMoveAny ? '' : 'disabled'}
               title="${esc(canMoveAny ? `點擊版圖金框地點前往：${reachableLocs.map((id) => LOCATION_DEFS[id].shortName).join('、')}` : moveDisabledReason)}"
-            >【移動】<span>(${moveCostLabel})</span></button>
+            ><span class="act-main">【移動】</span><span class="act-sub">${canMoveAny ? `(${moveCostLabel})` : esc(moveShortReason)}</span></button>
 
             ${secondSlotBtnHtml}
             ${thirdSlotBtnHtml}
 
             <button
               type="button"
-              class="dock-action-btn is-end-turn"
+              class="dock-action-btn is-end-turn ${isBlocked ? 'is-disabled-action' : 'is-ready'}"
               id="btn-end-turn"
               ${isBlocked ? 'disabled' : ''}
               title="${isBlocked ? '請先完成目前彈窗或等待 AI 結束回合' : '結束本回合並輪到下一位調查員'}"
-            >【結束回合】</button>
+            ><span class="act-main">【結束回合】</span></button>
 
             <div class="dock-quota-note">本回合出牌 <strong>${active.cardsPlayedThisTurn}/3</strong>（不耗 AP）</div>
           </section>
@@ -2650,10 +2703,41 @@ const GameUI = (() => {
       }
     }
 
-    svgEl.innerHTML = defs + paths + lanterns;
+    // 若右側「3D6 搜證檢定／4D6 祭壇檢定」處於可檢定目標狀態，繪製細緻燈籠金高亮連結引導至右側檢定面板
+    let targetLinkHtml = '';
+    const activeBox = active && !active.dead && !active.escaped ? boxes[active.location] : null;
+    const diceFooterEl = document.querySelector('.dice-tray-footer');
+    if (activeBox && diceFooterEl) {
+      const dfRect = diceFooterEl.getBoundingClientRect();
+      const targetEndX = stageRect.width + 14;
+      const targetEndY = Math.max(24, Math.min(stageRect.height - 24, dfRect.top + dfRect.height / 2 - stageRect.top));
+      const startX = activeBox.cx + activeBox.w / 2 + 4;
+      const startY = activeBox.cy;
+      // 僅在目前位於最右側終局地點時以平滑弧線直連檢定區；其餘地點於右側邊緣顯示呼應金光導引弧，避免斜線穿過中間卡牌
+      if (active.location === 'altar') {
+        const ctrlX = (startX + targetEndX) / 2;
+        targetLinkHtml = `
+          <path class="route-check-link-glow" d="M ${startX.toFixed(1)} ${startY.toFixed(1)} Q ${ctrlX.toFixed(1)} ${startY.toFixed(1)}, ${targetEndX.toFixed(1)} ${targetEndY.toFixed(1)}" />
+          <path class="route-check-link" d="M ${startX.toFixed(1)} ${startY.toFixed(1)} Q ${ctrlX.toFixed(1)} ${startY.toFixed(1)}, ${targetEndX.toFixed(1)} ${targetEndY.toFixed(1)}" />
+        `;
+      } else {
+        const altarBox = boxes.altar;
+        if (altarBox) {
+          const bridgeStartX = altarBox.cx + altarBox.w / 2 + 8;
+          const bridgeStartY = altarBox.cy;
+          const ctrlX = (bridgeStartX + targetEndX) / 2;
+          targetLinkHtml = `
+            <path class="route-check-link-glow subtle" d="M ${bridgeStartX.toFixed(1)} ${bridgeStartY.toFixed(1)} Q ${ctrlX.toFixed(1)} ${bridgeStartY.toFixed(1)}, ${targetEndX.toFixed(1)} ${targetEndY.toFixed(1)}" />
+            <path class="route-check-link subtle" d="M ${bridgeStartX.toFixed(1)} ${bridgeStartY.toFixed(1)} Q ${ctrlX.toFixed(1)} ${bridgeStartY.toFixed(1)}, ${targetEndX.toFixed(1)} ${targetEndY.toFixed(1)}" />
+          `;
+        }
+      }
+    }
+
+    svgEl.innerHTML = defs + paths + targetLinkHtml + lanterns;
   }
 
-  // 平滑定位並滑行立體棋子（停放在地點卡面上半部，完全對齊參考圖，不遮擋卡下標牌）
+  // 平滑定位並滑行調查員緊湊頭像徽章列（固定於所處地點卡底部，不遮擋頂部卡名與主插畫，亦不壓掉卡下線索徽章）
   function positionBoardPawns(state) {
     const stageEl = document.getElementById('map-stage');
     const layerEl = document.getElementById('board-tokens-layer');
@@ -2674,28 +2758,18 @@ const GameUI = (() => {
       if (!cardEl) continue;
       const r = cardEl.getBoundingClientRect();
       const baseCx = r.left - stageRect.left + r.width / 2;
-      const baseCy = r.top - stageRect.top + r.height * 0.44;
-      const spreadX = Math.min(26, r.width * 0.27);
-      const spreadY = Math.min(24, r.height * 0.21);
+      // 固定於地點卡下半底緣（不遮擋卡片頂部標題，同時留出下方 .loc-under-strip 線索徽章空間）
+      const baseCy = r.top - stageRect.top + r.height * 0.84;
+      const count = group.length;
+      const stepX = count <= 1 ? 0 : Math.min(31, (r.width + 26) / count);
 
       group.forEach((p, idx) => {
         const pawnEl = layerEl.querySelector(`[data-pawn-id="${p.id}"]`);
         if (!pawnEl) return;
 
-        let colOffset = 0;
-        let rowOffset = 0;
-        if (group.length === 2) {
-          colOffset = idx === 0 ? -spreadX : spreadX;
-        } else if (group.length === 3) {
-          colOffset = idx === 0 ? -spreadX : idx === 1 ? spreadX : 0;
-          rowOffset = idx < 2 ? -spreadY * 0.65 : spreadY * 0.9;
-        } else if (group.length >= 4) {
-          colOffset = idx % 2 === 0 ? -spreadX : spreadX;
-          rowOffset = idx < 2 ? -spreadY * 0.72 : spreadY * 0.85;
-        }
-
+        const colOffset = (idx - (count - 1) / 2) * stepX;
         const targetX = baseCx + colOffset;
-        const targetY = baseCy + rowOffset;
+        const targetY = baseCy;
 
         const prev = prevPawnCoords[p.id];
         if (prev && (Math.abs(prev.x - targetX) > 2 || Math.abs(prev.y - targetY) > 2)) {
