@@ -380,6 +380,12 @@ const GameEngine = (() => {
     } else {
       player.hand.push(card);
       addLog(`「${player.name}」抽了 1 張牌（${opts.reason || '抽牌'}）。`, 'info');
+      emitEvent({
+        type: 'card_drawn',
+        playerId: player.id,
+        isAI: Boolean(player.isAI),
+        reason: opts.reason || '抽牌',
+      });
     }
 
     if (deckNowEmpty && state.phase === 'playing') {

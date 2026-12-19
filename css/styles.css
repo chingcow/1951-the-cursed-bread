@@ -7651,6 +7651,54 @@ button.dossier-tab-btn.is-active:hover:not(:disabled) {
   }
 }
 
+/* =========================================================
+   獨立音效與 BGM 靜音開關樣式（封面／設定頁／牌桌頂列，暗黑無白邊）
+   ========================================================= */
+.title-audio-bar {
+  position: fixed;
+  top: 16px;
+  right: 18px;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+button.title-audio-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(24, 29, 35, 0.84);
+  border: 1px solid rgba(197, 155, 95, 0.45);
+  color: #e6d7bc;
+  font-family: var(--font-serif);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, opacity 0.16s ease;
+}
+
+button.title-audio-btn:hover:not(:disabled) {
+  background: rgba(45, 53, 60, 0.94);
+  border-color: rgba(224, 185, 126, 0.82);
+  color: #f6e7c8;
+}
+
+button.title-audio-btn.is-audio-off,
+.ornate-top-btn.is-audio-off,
+.icon-sq-btn.is-audio-off {
+  opacity: 0.68;
+  border-color: rgba(154, 72, 84, 0.58);
+  color: rgba(216, 204, 184, 0.72);
+  background: rgba(28, 22, 25, 0.86);
+}
+
+
 
 
 

@@ -195,6 +195,69 @@ const GameUI = (() => {
     return `<img class="card-img" src="${esc(src)}" data-orig-src="${esc(src)}" alt="${esc(alt)}" loading="eager" decoding="sync" onerror="window.__onCardImgError(this)" />`;
   }
 
+  function syncAudioButtonsUI() {
+    const audio = SoundFX.getAudioState();
+
+    const titleMuteBtn = document.getElementById('btn-title-mute');
+    if (titleMuteBtn) {
+      titleMuteBtn.innerHTML = audio.muted ? '🔇 靜音中' : '🔊 音效開';
+      titleMuteBtn.classList.toggle('is-audio-off', audio.muted);
+      titleMuteBtn.setAttribute('aria-pressed', audio.muted ? 'true' : 'false');
+    }
+    const titleBgmBtn = document.getElementById('btn-title-bgm');
+    if (titleBgmBtn) {
+      titleBgmBtn.innerHTML = audio.bgmMuted ? '🎵 配樂關' : '🎵 配樂開';
+      titleBgmBtn.classList.toggle('is-audio-off', audio.bgmMuted);
+      titleBgmBtn.setAttribute('aria-pressed', audio.bgmMuted ? 'true' : 'false');
+    }
+
+    const setupMuteBtn = document.getElementById('btn-setup-toggle-mute');
+    if (setupMuteBtn) {
+      setupMuteBtn.innerHTML = audio.muted ? '<span>🔇 已靜音</span>' : '<span>🔊 音效</span>';
+      setupMuteBtn.classList.toggle('is-audio-off', audio.muted);
+      setupMuteBtn.setAttribute('aria-pressed', audio.muted ? 'true' : 'false');
+    }
+    const setupBgmBtn = document.getElementById('btn-setup-toggle-bgm');
+    if (setupBgmBtn) {
+      setupBgmBtn.innerHTML = audio.bgmMuted ? '<span>🎵 配樂關</span>' : '<span>🎵 配樂</span>';
+      setupBgmBtn.classList.toggle('is-audio-off', audio.bgmMuted);
+      setupBgmBtn.setAttribute('aria-pressed', audio.bgmMuted ? 'true' : 'false');
+    }
+
+    const topMuteBtn = document.getElementById('btn-toggle-mute');
+    if (topMuteBtn) {
+      topMuteBtn.textContent = audio.muted ? '🔇' : '🔊';
+      topMuteBtn.title = audio.muted ? '開啟音效與配樂' : '靜音（全部）';
+      topMuteBtn.classList.toggle('is-audio-off', audio.muted);
+      topMuteBtn.setAttribute('aria-pressed', audio.muted ? 'true' : 'false');
+    }
+    const topBgmBtn = document.getElementById('btn-toggle-bgm');
+    if (topBgmBtn) {
+      topBgmBtn.textContent = '🎵';
+      topBgmBtn.title = audio.bgmMuted ? '開啟背景配樂（BGM）' : '關閉背景配樂（BGM）';
+      topBgmBtn.classList.toggle('is-audio-off', audio.bgmMuted);
+      topBgmBtn.setAttribute('aria-pressed', audio.bgmMuted ? 'true' : 'false');
+    }
+  }
+
+  function syncBgmStateForGame(state) {
+    if (!state) {
+      SoundFX.setBgmState('setup', { fadeSec: 2.0 });
+      return;
+    }
+    if (state.phase === 'ended') {
+      SoundFX.setBgmState('ending', { fadeSec: 2.4 });
+      return;
+    }
+    const isLowDeck = state.deck.length <= 6 || (state.players.length >= 3 && state.deckExhaustCount >= 1);
+    const isLowHp = state.players.some((p) => !p.dead && !p.escaped && p.hp <= 2);
+    if (state.stage >= 3 || isLowDeck || isLowHp) {
+      SoundFX.setBgmState('tension', { fadeSec: 2.2 });
+    } else {
+      SoundFX.setBgmState('investigation', { fadeSec: 2.0 });
+    }
+  }
+
   function openLightbox(src, title = '', gallery = null, index = 0) {
     if (Array.isArray(gallery) && gallery.length > 0) {
       const safeIdx = Math.max(0, Math.min(gallery.length - 1, index));
@@ -209,6 +272,7 @@ const GameUI = (() => {
     } else {
       uiState.lightbox = { src, title, subtitle: '', gallery: null, index: 0 };
     }
+    SoundFX.setDucking('lightbox', true);
     renderLightbox();
   }
 
@@ -230,6 +294,7 @@ const GameUI = (() => {
 
   function closeLightbox() {
     uiState.lightbox = null;
+    SoundFX.setDucking('lightbox', false);
     renderLightbox();
   }
 
@@ -443,11 +508,24 @@ const GameUI = (() => {
     currentScreen = 'title';
     uiState.codexCategory = null;
     GameAI.stop();
+    SoundFX.clearAllDucking();
+    SoundFX.setBgmState('setup', { fadeSec: 2.0 });
     modalRoot.innerHTML = '';
     if (aiSupportRoot) aiSupportRoot.innerHTML = '';
 
+    const audio = SoundFX.getAudioState();
+
     appEl.innerHTML = `
       <main class="title-screen screen-enter" id="title-screen">
+        <div class="title-audio-bar" aria-label="音訊設定">
+          <button type="button" class="title-audio-btn ${audio.bgmMuted ? 'is-audio-off' : ''}" id="btn-title-bgm" aria-pressed="${audio.bgmMuted ? 'true' : 'false'}">
+            ${audio.bgmMuted ? '🎵 配樂關' : '🎵 配樂開'}
+          </button>
+          <button type="button" class="title-audio-btn ${audio.muted ? 'is-audio-off' : ''}" id="btn-title-mute" aria-pressed="${audio.muted ? 'true' : 'false'}">
+            ${audio.muted ? '🔇 靜音中' : '🔊 音效開'}
+          </button>
+        </div>
+
         <div class="title-bg-wrap">
           <img
             class="title-bg-img"
@@ -491,6 +569,15 @@ const GameUI = (() => {
     startTitleFx();
     updatePreloadBadge();
 
+    const titleMuteBtn = document.getElementById('btn-title-mute');
+    if (titleMuteBtn) {
+      titleMuteBtn.addEventListener('click', () => SoundFX.toggleMute());
+    }
+    const titleBgmBtn = document.getElementById('btn-title-bgm');
+    if (titleBgmBtn) {
+      titleBgmBtn.addEventListener('click', () => SoundFX.toggleBgmMute());
+    }
+
     document.getElementById('btn-enter-setup').addEventListener('click', () => {
       SoundFX.playSoftClick();
       const screenEl = document.getElementById('title-screen');
@@ -507,9 +594,11 @@ const GameUI = (() => {
   // ================================
   function renderCodexOverlay() {
     if (!uiState.codexCategory) {
+      SoundFX.setDucking('codex', false);
       if (currentScreen === 'setup') modalRoot.innerHTML = '';
       return;
     }
+    SoundFX.setDucking('codex', true);
 
     const categories = getCodexCategories();
     const activeCat = categories.find((c) => c.id === uiState.codexCategory) || categories[0];
@@ -605,6 +694,8 @@ const GameUI = (() => {
     stopTitleFx();
     GameAI.stop();
     clearWeaknessUI({ clearObservers: true });
+    SoundFX.clearAllDucking();
+    SoundFX.setBgmState('setup', { fadeSec: 2.0 });
     if (aiSupportRoot) aiSupportRoot.innerHTML = '';
 
     const n = setupState.playerCount;
@@ -709,6 +800,12 @@ const GameUI = (() => {
             </div>
 
             <div class="setup-top-actions">
+              <button type="button" class="ornate-top-btn ${SoundFX.isBgmMuted() ? 'is-audio-off' : ''}" id="btn-setup-toggle-bgm" title="切換背景配樂（BGM）" aria-pressed="${SoundFX.isBgmMuted() ? 'true' : 'false'}">
+                <span>${SoundFX.isBgmMuted() ? '🎵 配樂關' : '🎵 配樂'}</span>
+              </button>
+              <button type="button" class="ornate-top-btn ${SoundFX.isMuted() ? 'is-audio-off' : ''}" id="btn-setup-toggle-mute" title="靜音切換（全部音效與配樂）" aria-pressed="${SoundFX.isMuted() ? 'true' : 'false'}">
+                <span>${SoundFX.isMuted() ? '🔇 已靜音' : '🔊 音效'}</span>
+              </button>
               <button type="button" class="ornate-top-btn" id="btn-setup-open-manual">
                 ${SVG_ICONS.book}<span>遊戲說明書</span>
               </button>
@@ -803,6 +900,15 @@ const GameUI = (() => {
     `;
 
     // 綁定設定事件
+    const setupMuteBtn = document.getElementById('btn-setup-toggle-mute');
+    if (setupMuteBtn) {
+      setupMuteBtn.addEventListener('click', () => SoundFX.toggleMute());
+    }
+    const setupBgmBtn = document.getElementById('btn-setup-toggle-bgm');
+    if (setupBgmBtn) {
+      setupBgmBtn.addEventListener('click', () => SoundFX.toggleBgmMute());
+    }
+
     const setupManualBtn = document.getElementById('btn-setup-open-manual');
     if (setupManualBtn) {
       setupManualBtn.addEventListener('click', () => openGameManual());
@@ -868,7 +974,8 @@ const GameUI = (() => {
     });
 
     document.getElementById('btn-start-game').addEventListener('click', () => {
-      SoundFX.playSoftClick();
+      SoundFX.playLanternIgnite();
+      SoundFX.clearAllDucking();
       uiState.codexCategory = null;
       closeGameManual();
       currentScreen = 'game';
@@ -961,6 +1068,7 @@ const GameUI = (() => {
   function clearWeaknessUI(opts = {}) {
     weaknessRevealState.activeId = null;
     weaknessRevealRoot.innerHTML = '';
+    SoundFX.setDucking('weakness', false);
     if (opts.clearObservers) {
       weaknessRevealState.observerTimers.forEach((t) => clearTimeout(t));
       weaknessRevealState.observerTimers.clear();
@@ -972,7 +1080,7 @@ const GameUI = (() => {
   function showWeaknessObserverNotice(payload) {
     if (!payload) return;
     if (!GameAI.isFastForwarding()) {
-      SoundFX.playWeaknessSting();
+      SoundFX.playWeaknessObserver();
     }
 
     const cardEl = document.createElement('div');
@@ -1032,6 +1140,7 @@ const GameUI = (() => {
     if (state.pendingModals.length > 0) {
       weaknessRevealState.activeId = null;
       weaknessRevealRoot.innerHTML = '';
+      SoundFX.setDucking('weakness', false);
       return;
     }
 
@@ -1041,8 +1150,11 @@ const GameUI = (() => {
     if (!isLocalDrawerForWeakness(reveal)) {
       weaknessRevealState.activeId = null;
       weaknessRevealRoot.innerHTML = '';
+      SoundFX.setDucking('weakness', false);
       return;
     }
+
+    SoundFX.setDucking('weakness', true);
 
     if (weaknessRevealState.activeId === reveal.id && weaknessRevealRoot.innerHTML !== '') {
       return;
@@ -1057,7 +1169,7 @@ const GameUI = (() => {
     const soundKey = `weak-${reveal.id}`;
     if (lastPlayedModalSoundKey !== soundKey) {
       lastPlayedModalSoundKey = soundKey;
-      SoundFX.playWeaknessSting();
+      SoundFX.playWeaknessDrawer();
     }
 
     weaknessRevealRoot.innerHTML = `
@@ -1409,6 +1521,7 @@ const GameUI = (() => {
 
     currentScreen = 'game';
     stopTitleFx();
+    syncBgmStateForGame(state);
 
     const active = GameEngine.getActivePlayer();
     const isAiTurn = Boolean(active && active.isAI);
@@ -1924,7 +2037,8 @@ const GameUI = (() => {
           </div>
 
           <div class="topbar-icon-btns">
-            <button type="button" class="icon-sq-btn" id="btn-toggle-mute" title="${isMuted ? '開啟音效' : '靜音'}">
+            <button type="button" class="icon-sq-btn ${SoundFX.isBgmMuted() ? 'is-audio-off' : ''}" id="btn-toggle-bgm" title="${SoundFX.isBgmMuted() ? '開啟背景配樂（BGM）' : '關閉背景配樂（BGM）'}" aria-label="切換背景配樂" aria-pressed="${SoundFX.isBgmMuted() ? 'true' : 'false'}">🎵</button>
+            <button type="button" class="icon-sq-btn ${isMuted ? 'is-audio-off' : ''}" id="btn-toggle-mute" title="${isMuted ? '開啟音效與配樂' : '靜音（全部）'}" aria-label="靜音切換" aria-pressed="${isMuted ? 'true' : 'false'}">
               ${isMuted ? '🔇' : '🔊'}
             </button>
             <button type="button" class="icon-sq-btn" id="btn-open-rules" title="遊戲說明書" aria-label="開啟遊戲說明書">📖</button>
@@ -2318,13 +2432,17 @@ const GameUI = (() => {
       }
     });
 
-    // 右上角靜音開關
+    // 右上角獨立 BGM 與總靜音開關
+    const bgmBtn = document.getElementById('btn-toggle-bgm');
+    if (bgmBtn) {
+      bgmBtn.addEventListener('click', () => {
+        SoundFX.toggleBgmMute();
+      });
+    }
     const muteBtn = document.getElementById('btn-toggle-mute');
     if (muteBtn) {
       muteBtn.addEventListener('click', () => {
-        const nowMuted = SoundFX.toggleMute();
-        muteBtn.textContent = nowMuted ? '🔇' : '🔊';
-        muteBtn.title = nowMuted ? '開啟音效' : '靜音';
+        SoundFX.toggleMute();
       });
     }
 
@@ -2368,6 +2486,7 @@ const GameUI = (() => {
           clearStageFlipTimer();
           clearWeaknessUI({ clearObservers: true });
           closeGameManual();
+          SoundFX.clearAllDucking();
           lastFlippedStageKey = '';
           endingFlipViewedKey = '';
           fxRoot.innerHTML = '';
@@ -2653,11 +2772,13 @@ const GameUI = (() => {
       clearStageFlipTimer();
       modalRoot.innerHTML = '';
       aiSupportRoot.innerHTML = '';
+      SoundFX.setDucking('modal', false);
       return;
     }
 
     if (state.phase === 'ended') {
       aiSupportRoot.innerHTML = '';
+      SoundFX.setDucking('modal', false);
       renderEndingModal(state);
       return;
     }
@@ -2666,6 +2787,7 @@ const GameUI = (() => {
       aiSupportRoot.innerHTML = '';
       const m = state.pendingModals[0];
       if (m.type !== 'stage') clearStageFlipTimer();
+      SoundFX.setDucking('modal', true);
       if (m.type === 'clue_request') return renderClueRequestModal(state);
       if (m.type === 'turn_handoff') return renderTurnHandoffModal(state, m);
       if (m.type === 'stage') return renderStageModal(state, m);
@@ -2681,6 +2803,7 @@ const GameUI = (() => {
     if (state.weaknessReveal && isLocalDrawerForWeakness(state.weaknessReveal)) {
       aiSupportRoot.innerHTML = '';
       modalRoot.innerHTML = '';
+      SoundFX.setDucking('modal', false);
       return;
     }
 
@@ -2689,6 +2812,7 @@ const GameUI = (() => {
       if (roller && roller.isAI) {
         // AI 擲骰絕不彈出全螢幕大視窗遮擋版圖！
         modalRoot.innerHTML = '';
+        SoundFX.setDucking('modal', false);
         if (GameAI.hasHumanSupportForActiveRoll(state)) {
           renderAiSupportFloat(state);
         } else {
@@ -2697,16 +2821,30 @@ const GameUI = (() => {
         return;
       }
       aiSupportRoot.innerHTML = '';
+      SoundFX.setDucking('modal', true);
       renderRollModal(state);
       return;
     }
 
     aiSupportRoot.innerHTML = '';
-    if (uiState.targetPicker) return renderTargetPickerModal(state);
-    if (uiState.clueSubmitModal) return renderClueSubmitModal(state);
-    if (uiState.secretPeek) return renderSecretPeekModal(state);
-    if (showDiscardHistoryModal) return renderDiscardHistoryModal(state);
+    if (uiState.targetPicker) {
+      SoundFX.setDucking('modal', true);
+      return renderTargetPickerModal(state);
+    }
+    if (uiState.clueSubmitModal) {
+      SoundFX.setDucking('modal', true);
+      return renderClueSubmitModal(state);
+    }
+    if (uiState.secretPeek) {
+      SoundFX.setDucking('modal', true);
+      return renderSecretPeekModal(state);
+    }
+    if (showDiscardHistoryModal) {
+      SoundFX.setDucking('modal', true);
+      return renderDiscardHistoryModal(state);
+    }
 
+    SoundFX.setDucking('modal', false);
     modalRoot.innerHTML = '';
   }
 
@@ -3020,7 +3158,7 @@ const GameUI = (() => {
     const acceptBtn = document.getElementById('btn-clue-req-accept');
     if (acceptBtn) {
       acceptBtn.addEventListener('click', () => {
-        SoundFX.playSoftClick();
+        SoundFX.playClueAccept();
         // 立刻移除遮罩再觸發引擎與飛行動畫，確保絕不殘留黑屏
         modalRoot.innerHTML = '';
         GameEngine.respondClueRequest(true);
@@ -3030,7 +3168,7 @@ const GameUI = (() => {
     const declineBtn = document.getElementById('btn-clue-req-decline');
     if (declineBtn) {
       declineBtn.addEventListener('click', () => {
-        SoundFX.playSoftClick();
+        SoundFX.playClueDecline();
         modalRoot.innerHTML = '';
         GameEngine.respondClueRequest(false, '已婉拒提供');
       });
@@ -4017,15 +4155,18 @@ const GameUI = (() => {
     manualState.open = true;
     manualRoot.classList.add('is-open');
     manualRoot.style.pointerEvents = '';
+    // 開啟說明書僅壓低 BGM 音量（ducking），絕不換曲
+    SoundFX.setDucking('manual', true);
     renderManualDrawer();
   }
 
   function closeGameManual() {
     manualState.open = false;
     manualRoot.classList.remove('is-open');
-    // 立刻清空獨立容器與 pointer-events，確保背景遮罩 100% 移除、不黑屏不卡操作
+    // 立刻清空獨立容器、pointer-events 與 ducking 狀態，確保絕不殘留遮罩或音訊鎖
     manualRoot.innerHTML = '';
     manualRoot.style.pointerEvents = 'none';
+    SoundFX.setDucking('manual', false);
   }
 
   function buildDossierLeftPageHtml(C) {
@@ -4910,6 +5051,11 @@ const GameUI = (() => {
     if (!evt) return;
     if (evt.type === 'action_toast') {
       pushActionToast(evt.text, evt.tone);
+    } else if (evt.type === 'card_drawn') {
+      // 抽牌輕柔紙張音效（含冷卻與隨機微音高；AI 快轉時略過）
+      if (!GameAI.isFastForwarding()) {
+        SoundFX.playCardDraw();
+      }
     } else if (evt.type === 'weakness_observer_notice') {
       // AI 隊友或其他非阻塞弱點抽牌：所有觀戰／隊友端一律以非阻斷式卡片預覽通知，絕不顯示確認鍵
       showWeaknessObserverNotice(evt);
@@ -4923,6 +5069,9 @@ const GameUI = (() => {
     } else if (evt.type === 'clue_gathered_toast') {
       setTimeout(() => showClueGatheredBanner(evt.count), 420);
     } else if (evt.type === 'clue_request_declined') {
+      if (!GameAI.isFastForwarding()) {
+        SoundFX.playClueDecline();
+      }
       // 隊友拒絕提供線索：確保清除任何殘留彈窗並提示可改向其他隊友求助或取消
       const st = GameEngine.getState();
       const initiator = st ? GameEngine.getPlayer(evt.initiatorId) : null;
@@ -4957,6 +5106,7 @@ const GameUI = (() => {
     }
   });
 
+  SoundFX.onChange(syncAudioButtonsUI);
   GameEngine.subscribe(renderGame);
   preloadAllCardImages();
   renderTitle();
