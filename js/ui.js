@@ -195,6 +195,8 @@ const GameUI = (() => {
     return `<img class="card-img" src="${esc(src)}" data-orig-src="${esc(src)}" alt="${esc(alt)}" loading="eager" decoding="sync" onerror="window.__onCardImgError(this)" />`;
   }
 
+  let lastFocusedAmbienceLoc = 'hospital';
+
   function syncAudioButtonsUI() {
     const audio = SoundFX.getAudioState();
 
@@ -210,24 +212,36 @@ const GameUI = (() => {
       titleBgmBtn.classList.toggle('is-audio-off', audio.bgmMuted);
       titleBgmBtn.setAttribute('aria-pressed', audio.bgmMuted ? 'true' : 'false');
     }
+    const titleAmbBtn = document.getElementById('btn-title-amb');
+    if (titleAmbBtn) {
+      titleAmbBtn.innerHTML = audio.ambienceMuted ? '🌫️ 環境關' : '🌫️ 環境開';
+      titleAmbBtn.classList.toggle('is-audio-off', audio.ambienceMuted);
+      titleAmbBtn.setAttribute('aria-pressed', audio.ambienceMuted ? 'true' : 'false');
+    }
 
     const setupMuteBtn = document.getElementById('btn-setup-toggle-mute');
     if (setupMuteBtn) {
-      setupMuteBtn.innerHTML = audio.muted ? '<span>🔇 已靜音</span>' : '<span>🔊 音效</span>';
+      setupMuteBtn.innerHTML = audio.muted ? '<span>🔇 靜音</span>' : '<span>🔊 音效</span>';
       setupMuteBtn.classList.toggle('is-audio-off', audio.muted);
       setupMuteBtn.setAttribute('aria-pressed', audio.muted ? 'true' : 'false');
     }
     const setupBgmBtn = document.getElementById('btn-setup-toggle-bgm');
     if (setupBgmBtn) {
-      setupBgmBtn.innerHTML = audio.bgmMuted ? '<span>🎵 配樂關</span>' : '<span>🎵 配樂</span>';
+      setupBgmBtn.innerHTML = audio.bgmMuted ? '<span>🎵 關樂</span>' : '<span>🎵 配樂</span>';
       setupBgmBtn.classList.toggle('is-audio-off', audio.bgmMuted);
       setupBgmBtn.setAttribute('aria-pressed', audio.bgmMuted ? 'true' : 'false');
+    }
+    const setupAmbBtn = document.getElementById('btn-setup-toggle-amb');
+    if (setupAmbBtn) {
+      setupAmbBtn.innerHTML = audio.ambienceMuted ? '<span>🌫️ 關景</span>' : '<span>🌫️ 環境</span>';
+      setupAmbBtn.classList.toggle('is-audio-off', audio.ambienceMuted);
+      setupAmbBtn.setAttribute('aria-pressed', audio.ambienceMuted ? 'true' : 'false');
     }
 
     const topMuteBtn = document.getElementById('btn-toggle-mute');
     if (topMuteBtn) {
       topMuteBtn.textContent = audio.muted ? '🔇' : '🔊';
-      topMuteBtn.title = audio.muted ? '開啟音效與配樂' : '靜音（全部）';
+      topMuteBtn.title = audio.muted ? '開啟全部音訊' : '總靜音（全部音軌）';
       topMuteBtn.classList.toggle('is-audio-off', audio.muted);
       topMuteBtn.setAttribute('aria-pressed', audio.muted ? 'true' : 'false');
     }
@@ -238,23 +252,100 @@ const GameUI = (() => {
       topBgmBtn.classList.toggle('is-audio-off', audio.bgmMuted);
       topBgmBtn.setAttribute('aria-pressed', audio.bgmMuted ? 'true' : 'false');
     }
+    const topAmbBtn = document.getElementById('btn-toggle-amb');
+    if (topAmbBtn) {
+      topAmbBtn.textContent = '🌫️';
+      topAmbBtn.title = audio.ambienceMuted ? '開啟場景環境底噪（Ambience）' : '關閉場景環境底噪（Ambience）';
+      topAmbBtn.classList.toggle('is-audio-off', audio.ambienceMuted);
+      topAmbBtn.setAttribute('aria-pressed', audio.ambienceMuted ? 'true' : 'false');
+    }
   }
 
+  // 解析目前環境底噪應跟隨的場景 ID（多人／AI 切換視角時僅隨目前控制者或聚焦地點平滑過渡，避免每按一下就爆音）
+  function resolveAmbienceLocation(state) {
+    if (!state) return null;
+    const active = GameEngine.getActivePlayer();
+
+    // 結局時若於祭壇觸發或結局 2 沉淪，鎖定祭壇低語與共鳴底噪
+    if (state.phase === 'ended') {
+      const altarRelated =
+        state.ending === 2 ||
+        state.stage === 3 ||
+        (active && active.location === 'altar') ||
+        state.players.some((p) => !p.dead && p.location === 'altar');
+      return altarRelated ? 'altar' : lastFocusedAmbienceLoc || 'hospital';
+    }
+
+    // 雙開／指定本端玩家視角時，跟隨該名玩家的所在地點
+    if (typeof window.__CURSED_BREAD_VIEWER_ID__ === 'string' && window.__CURSED_BREAD_VIEWER_ID__) {
+      const viewer = GameEngine.getPlayer(window.__CURSED_BREAD_VIEWER_ID__);
+      if (viewer && !viewer.dead && !viewer.escaped && viewer.location) {
+        lastFocusedAmbienceLoc = viewer.location;
+        return viewer.location;
+      }
+    }
+
+    // 真人控制中：跟隨當前行動真人所在場景
+    if (active && !active.isAI && !active.dead && !active.escaped && active.location) {
+      lastFocusedAmbienceLoc = active.location;
+      return active.location;
+    }
+
+    // AI 回合：若場上有存活真人，維持真人所在場景不亂跳爆音；全 AI 觀戰局則平滑跟隨行動者
+    const firstLivingHuman = state.players.find((p) => !p.isAI && !p.dead && !p.escaped);
+    if (firstLivingHuman && firstLivingHuman.location) {
+      lastFocusedAmbienceLoc = firstLivingHuman.location;
+      return firstLivingHuman.location;
+    }
+    if (active && active.location) {
+      lastFocusedAmbienceLoc = active.location;
+      return active.location;
+    }
+    return lastFocusedAmbienceLoc || 'hospital';
+  }
+
+  // 三階段 BGM 狀態機＋八大場景環境底噪同步（僅在階段／地點實質改變時 2–3 秒 Crossfade）
   function syncBgmStateForGame(state) {
     if (!state) {
-      SoundFX.setBgmState('setup', { fadeSec: 2.0 });
+      SoundFX.setBgmState('stage1', { fadeSec: 2.2 });
+      SoundFX.stopAmbience(1.6);
       return;
     }
+
+    const active = GameEngine.getActivePlayer();
+    const ambLoc = resolveAmbienceLocation(state);
+    if (ambLoc) {
+      SoundFX.setAmbienceLocation(ambLoc, { fadeSec: 2.2, debounceMs: 280 });
+    }
+
     if (state.phase === 'ended') {
-      SoundFX.setBgmState('ending', { fadeSec: 2.4 });
+      const isAltarEnding =
+        state.ending === 2 ||
+        (active && active.location === 'altar') ||
+        state.players.some((p) => !p.dead && p.location === 'altar');
+      // 結局勝敗分流：於祭壇觸發結局 2 或祭壇收束疊加邪惡宗教儀式合唱＋低沉鐘聲；結局 1 勝出則切為莊嚴收束並保留祭壇餘韻底噪
+      if (state.ending === 2) {
+        SoundFX.setBgmState('stage3_altar_ritual', { fadeSec: 2.6 });
+      } else if (isAltarEnding && state.ending !== 1) {
+        SoundFX.setBgmState('stage3_altar_ritual', { fadeSec: 2.6 });
+      } else {
+        SoundFX.setBgmState('stage3_victory', { fadeSec: 2.6 });
+      }
       return;
     }
+
     const isLowDeck = state.deck.length <= 6 || (state.players.length >= 3 && state.deckExhaustCount >= 1);
     const isLowHp = state.players.some((p) => !p.dead && !p.escaped && p.hp <= 2);
-    if (state.stage >= 3 || isLowDeck || isLowHp) {
-      SoundFX.setBgmState('tension', { fadeSec: 2.2 });
+
+    if (state.stage >= 3 || (active && active.location === 'altar')) {
+      // 階段三／祭壇收束：邪惡宗教儀式合唱＋低沉鐘聲＋祭壇共鳴
+      SoundFX.setBgmState('stage3_altar_ritual', { fadeSec: 2.6 });
+    } else if (state.stage === 2 || isLowDeck || isLowHp) {
+      // 階段二／危機升溫：低頻脈動加重＋不和諧弦樂鋪底
+      SoundFX.setBgmState('stage2', { fadeSec: 2.4 });
     } else {
-      SoundFX.setBgmState('investigation', { fadeSec: 2.0 });
+      // 階段一（開場／調查初期）：低調懸疑室內樂與微弱撥弦
+      SoundFX.setBgmState('stage1', { fadeSec: 2.2 });
     }
   }
 
@@ -509,7 +600,8 @@ const GameUI = (() => {
     uiState.codexCategory = null;
     GameAI.stop();
     SoundFX.clearAllDucking();
-    SoundFX.setBgmState('setup', { fadeSec: 2.0 });
+    SoundFX.stopAmbience(1.4);
+    SoundFX.setBgmState('stage1', { fadeSec: 2.2 });
     modalRoot.innerHTML = '';
     if (aiSupportRoot) aiSupportRoot.innerHTML = '';
 
@@ -520,6 +612,9 @@ const GameUI = (() => {
         <div class="title-audio-bar" aria-label="音訊設定">
           <button type="button" class="title-audio-btn ${audio.bgmMuted ? 'is-audio-off' : ''}" id="btn-title-bgm" aria-pressed="${audio.bgmMuted ? 'true' : 'false'}">
             ${audio.bgmMuted ? '🎵 配樂關' : '🎵 配樂開'}
+          </button>
+          <button type="button" class="title-audio-btn ${audio.ambienceMuted ? 'is-audio-off' : ''}" id="btn-title-amb" aria-pressed="${audio.ambienceMuted ? 'true' : 'false'}">
+            ${audio.ambienceMuted ? '🌫️ 環境關' : '🌫️ 環境開'}
           </button>
           <button type="button" class="title-audio-btn ${audio.muted ? 'is-audio-off' : ''}" id="btn-title-mute" aria-pressed="${audio.muted ? 'true' : 'false'}">
             ${audio.muted ? '🔇 靜音中' : '🔊 音效開'}
@@ -576,6 +671,10 @@ const GameUI = (() => {
     const titleBgmBtn = document.getElementById('btn-title-bgm');
     if (titleBgmBtn) {
       titleBgmBtn.addEventListener('click', () => SoundFX.toggleBgmMute());
+    }
+    const titleAmbBtn = document.getElementById('btn-title-amb');
+    if (titleAmbBtn) {
+      titleAmbBtn.addEventListener('click', () => SoundFX.toggleAmbienceMute());
     }
 
     document.getElementById('btn-enter-setup').addEventListener('click', () => {
@@ -695,7 +794,8 @@ const GameUI = (() => {
     GameAI.stop();
     clearWeaknessUI({ clearObservers: true });
     SoundFX.clearAllDucking();
-    SoundFX.setBgmState('setup', { fadeSec: 2.0 });
+    SoundFX.stopAmbience(1.4);
+    SoundFX.setBgmState('stage1', { fadeSec: 2.2 });
     if (aiSupportRoot) aiSupportRoot.innerHTML = '';
 
     const n = setupState.playerCount;
@@ -801,10 +901,13 @@ const GameUI = (() => {
 
             <div class="setup-top-actions">
               <button type="button" class="ornate-top-btn ${SoundFX.isBgmMuted() ? 'is-audio-off' : ''}" id="btn-setup-toggle-bgm" title="切換背景配樂（BGM）" aria-pressed="${SoundFX.isBgmMuted() ? 'true' : 'false'}">
-                <span>${SoundFX.isBgmMuted() ? '🎵 配樂關' : '🎵 配樂'}</span>
+                <span>${SoundFX.isBgmMuted() ? '🎵 關樂' : '🎵 配樂'}</span>
+              </button>
+              <button type="button" class="ornate-top-btn ${SoundFX.isAmbienceMuted() ? 'is-audio-off' : ''}" id="btn-setup-toggle-amb" title="切換場景環境底噪（Ambience）" aria-pressed="${SoundFX.isAmbienceMuted() ? 'true' : 'false'}">
+                <span>${SoundFX.isAmbienceMuted() ? '🌫️ 關景' : '🌫️ 環境'}</span>
               </button>
               <button type="button" class="ornate-top-btn ${SoundFX.isMuted() ? 'is-audio-off' : ''}" id="btn-setup-toggle-mute" title="靜音切換（全部音效與配樂）" aria-pressed="${SoundFX.isMuted() ? 'true' : 'false'}">
-                <span>${SoundFX.isMuted() ? '🔇 已靜音' : '🔊 音效'}</span>
+                <span>${SoundFX.isMuted() ? '🔇 靜音' : '🔊 音效'}</span>
               </button>
               <button type="button" class="ornate-top-btn" id="btn-setup-open-manual">
                 ${SVG_ICONS.book}<span>遊戲說明書</span>
@@ -907,6 +1010,10 @@ const GameUI = (() => {
     const setupBgmBtn = document.getElementById('btn-setup-toggle-bgm');
     if (setupBgmBtn) {
       setupBgmBtn.addEventListener('click', () => SoundFX.toggleBgmMute());
+    }
+    const setupAmbBtn = document.getElementById('btn-setup-toggle-amb');
+    if (setupAmbBtn) {
+      setupAmbBtn.addEventListener('click', () => SoundFX.toggleAmbienceMute());
     }
 
     const setupManualBtn = document.getElementById('btn-setup-open-manual');
@@ -2100,7 +2207,8 @@ const GameUI = (() => {
 
           <div class="topbar-icon-btns">
             <button type="button" class="icon-sq-btn ${SoundFX.isBgmMuted() ? 'is-audio-off' : ''}" id="btn-toggle-bgm" title="${SoundFX.isBgmMuted() ? '開啟背景配樂（BGM）' : '關閉背景配樂（BGM）'}" aria-label="切換背景配樂" aria-pressed="${SoundFX.isBgmMuted() ? 'true' : 'false'}">🎵</button>
-            <button type="button" class="icon-sq-btn ${isMuted ? 'is-audio-off' : ''}" id="btn-toggle-mute" title="${isMuted ? '開啟音效與配樂' : '靜音（全部）'}" aria-label="靜音切換" aria-pressed="${isMuted ? 'true' : 'false'}">
+            <button type="button" class="icon-sq-btn ${SoundFX.isAmbienceMuted() ? 'is-audio-off' : ''}" id="btn-toggle-amb" title="${SoundFX.isAmbienceMuted() ? '開啟場景環境底噪（Ambience）' : '關閉場景環境底噪（Ambience）'}" aria-label="切換場景環境音" aria-pressed="${SoundFX.isAmbienceMuted() ? 'true' : 'false'}">🌫️</button>
+            <button type="button" class="icon-sq-btn ${isMuted ? 'is-audio-off' : ''}" id="btn-toggle-mute" title="${isMuted ? '開啟全部音訊' : '總靜音（全部音軌）'}" aria-label="靜音切換" aria-pressed="${isMuted ? 'true' : 'false'}">
               ${isMuted ? '🔇' : '🔊'}
             </button>
             <button type="button" class="icon-pill-btn" id="btn-open-rules" title="開啟調查員手冊・遊戲說明書" aria-label="開啟遊戲說明書">
@@ -2485,11 +2593,17 @@ const GameUI = (() => {
       }
     });
 
-    // 右上角獨立 BGM 與總靜音開關
+    // 右上角獨立 BGM、環境底噪與總靜音開關
     const bgmBtn = document.getElementById('btn-toggle-bgm');
     if (bgmBtn) {
       bgmBtn.addEventListener('click', () => {
         SoundFX.toggleBgmMute();
+      });
+    }
+    const ambBtn = document.getElementById('btn-toggle-amb');
+    if (ambBtn) {
+      ambBtn.addEventListener('click', () => {
+        SoundFX.toggleAmbienceMute();
       });
     }
     const muteBtn = document.getElementById('btn-toggle-mute');
@@ -2540,6 +2654,7 @@ const GameUI = (() => {
           clearWeaknessUI({ clearObservers: true });
           closeGameManual();
           SoundFX.clearAllDucking();
+          SoundFX.stopAmbience(1.2);
           lastFlippedStageKey = '';
           endingFlipViewedKey = '';
           fxRoot.innerHTML = '';
