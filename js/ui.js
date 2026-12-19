@@ -33,8 +33,13 @@ const GameUI = (() => {
     clueSubmitModal: false,
     clueContributions: {},
     secretPeek: null,
-    rulesModal: false,
     rollCardDraft: null,
+  };
+
+  // 獨立「遊戲說明書」抽屜狀態（與故事翻牌、線索索取、弱點牌展示完全分離）
+  let manualState = {
+    open: false,
+    activeChapter: 'background', // 'background' | 'setup' | 'turn' | 'clue_request' | 'weakness' | 'ending'
   };
 
   // 精簡哥德線性 SVG 圖示集（取代冗長文字與雜亂符號）
@@ -245,14 +250,15 @@ const GameUI = (() => {
       }
     }
     if (e.key === 'Escape') {
+      if (manualState.open) {
+        closeGameManual();
+        return;
+      }
       if (uiState.codexCategory) {
         uiState.codexCategory = null;
         renderCodexOverlay();
       } else if (showDiscardHistoryModal) {
         showDiscardHistoryModal = false;
-        renderModals();
-      } else if (uiState.rulesModal) {
-        uiState.rulesModal = false;
         renderModals();
       } else if (uiState.secretPeek) {
         uiState.secretPeek = null;
@@ -735,7 +741,10 @@ const GameUI = (() => {
           <section class="setup-card glass-panel">
             <div class="setup-card-top">
               <div class="setup-panel-heading">對戰與角色設定</div>
-              <button type="button" class="btn-ghost btn-sm" id="btn-back-title">← 返回封面</button>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button type="button" class="btn-ghost btn-sm" id="btn-setup-open-manual">📖 遊戲說明書</button>
+                <button type="button" class="btn-ghost btn-sm" id="btn-back-title">← 返回封面</button>
+              </div>
             </div>
 
             <div>
@@ -776,6 +785,11 @@ const GameUI = (() => {
     `;
 
     // 綁定設定事件
+    const setupManualBtn = document.getElementById('btn-setup-open-manual');
+    if (setupManualBtn) {
+      setupManualBtn.addEventListener('click', () => openGameManual());
+    }
+
     document.getElementById('btn-back-title').addEventListener('click', () => {
       SoundFX.playSoftClick();
       uiState.codexCategory = null;
@@ -889,6 +903,11 @@ const GameUI = (() => {
   fxRoot.id = 'fx-root';
   fxRoot.className = 'fx-nonblocking-layer';
   document.body.appendChild(fxRoot);
+
+  // 獨立「遊戲說明書」抽屜層（與故事翻牌、線索索取、弱點牌展示完全分離，關閉必定清空遮罩）
+  const manualRoot = document.createElement('div');
+  manualRoot.id = 'manual-root';
+  document.body.appendChild(manualRoot);
 
   // 播放發光金色放大鏡線索從隊友板塊／地點飛向左上角團隊線索進度條
   function spawnFlyingClueOrb(fromPlayerId, amount = 1, delayMs = 0) {
@@ -1705,7 +1724,7 @@ const GameUI = (() => {
             <button type="button" class="icon-sq-btn" id="btn-toggle-mute" title="${isMuted ? '開啟音效' : '靜音'}">
               ${isMuted ? '🔇' : '🔊'}
             </button>
-            <button type="button" class="icon-sq-btn" id="btn-open-rules" title="規則速查">📖</button>
+            <button type="button" class="icon-sq-btn" id="btn-open-rules" title="遊戲說明書" aria-label="開啟遊戲說明書">📖</button>
             <button type="button" class="icon-sq-btn" id="btn-restart-game" title="設定與重開新局">⚙️</button>
           </div>
         </header>
@@ -2133,8 +2152,7 @@ const GameUI = (() => {
     const rulesBtn = document.getElementById('btn-open-rules');
     if (rulesBtn) {
       rulesBtn.addEventListener('click', () => {
-        uiState.rulesModal = true;
-        renderModals();
+        openGameManual();
       });
     }
 
@@ -2145,6 +2163,7 @@ const GameUI = (() => {
           GameAI.stop();
           stopTrayRollAnim();
           clearStageFlipTimer();
+          closeGameManual();
           lastFlippedStageKey = '';
           endingFlipViewedKey = '';
           fxRoot.innerHTML = '';
@@ -2153,7 +2172,6 @@ const GameUI = (() => {
           uiState.targetPicker = null;
           uiState.clueSubmitModal = false;
           uiState.secretPeek = null;
-          uiState.rulesModal = false;
           uiState.rollCardDraft = null;
           currentScreen = 'setup';
           GameEngine.resetState();
@@ -2478,7 +2496,6 @@ const GameUI = (() => {
     if (uiState.clueSubmitModal) return renderClueSubmitModal(state);
     if (uiState.secretPeek) return renderSecretPeekModal(state);
     if (showDiscardHistoryModal) return renderDiscardHistoryModal(state);
-    if (uiState.rulesModal) return renderRulesModal(state);
 
     modalRoot.innerHTML = '';
   }
@@ -3794,30 +3811,454 @@ const GameUI = (() => {
     });
   }
 
-  function renderRulesModal(state) {
-    modalRoot.innerHTML = `
-      <div class="modal-backdrop">
-        <div class="modal-box" style="max-width:680px;">
-          <div class="modal-header">
-            <h2 class="modal-title">📖 調查規則速查</h2>
+  // ================================
+  // 獨立「遊戲說明書」抽屜／彈窗元件
+  // 與故事翻牌、線索索取、弱點牌展示完全分離；關閉或按 ESC 必清空遮罩與 pointer-events
+  // ================================
+  function getManualConstants() {
+    const state = GameEngine.getState();
+    const playerCount = state ? state.players.length : setupState.playerCount;
+    const deckSize = playerCount === 1 ? 37 : 49;
+    const exhaustLimit = playerCount <= 2 ? 1 : 2;
+    const stageClueReq = playerCount * 2;
+    const realistHpThreshold = playerCount * 3;
+    const chroniclerThreshold = state ? GameEngine.getChroniclerClueThreshold() : Math.floor(5 - playerCount / 2);
+
+    return {
+      playerCount,
+      locationCount: LOCATION_ORDER.length,
+      stageCount: Object.keys(STAGE_DEFS).length,
+      endingCount: Object.keys(ENDING_DEFS).length,
+      cardAssetTotal: 39,
+      captainHp: 8,
+      investigatorHp: 6,
+      baseHandLimit: 3,
+      defaultAp: 2,
+      maxActivePlays: 3,
+      deckSize,
+      exhaustLimit,
+      stageClueReq,
+      altarClueCost: 2,
+      altarApCost: 1,
+      realistHpThreshold,
+      chroniclerThreshold,
+      startLocationName: LOCATION_DEFS.hospital.name,
+      atticName: LOCATION_DEFS.attic.name,
+      altarName: LOCATION_DEFS.altar.name,
+    };
+  }
+
+  function openGameManual(chapterId = null) {
+    SoundFX.playSoftClick();
+    if (chapterId) manualState.activeChapter = chapterId;
+    manualState.open = true;
+    renderManualDrawer();
+  }
+
+  function closeGameManual() {
+    if (!manualState.open && !manualRoot.innerHTML) return;
+    manualState.open = false;
+    // 立刻清空獨立容器，確保背景遮罩與 pointer-events 100% 移除
+    manualRoot.innerHTML = '';
+  }
+
+  function renderManualDrawer() {
+    if (!manualState.open) {
+      manualRoot.innerHTML = '';
+      return;
+    }
+
+    const C = getManualConstants();
+    const chapters = [
+      { id: 'background', num: '一', label: '背景與目標', fullTitle: '一、遊戲背景與目標' },
+      { id: 'setup', num: '二', label: '開局設定', fullTitle: '二、遊戲元件與開局設定' },
+      { id: 'turn', num: '三', label: '回合流程', fullTitle: '三、回合流程與核心行動' },
+      { id: 'clue_request', num: '四', label: '線索索取與拒絕權', fullTitle: '四、線索索取與拒絕權' },
+      { id: 'weakness', num: '五', label: '弱點牌展示規則', fullTitle: '五、弱點牌抽牌與展示規則' },
+      { id: 'ending', num: '六', label: '結局條件', fullTitle: '六、勝負與結局觸發' },
+    ];
+
+    const activeIdx = Math.max(0, chapters.findIndex((ch) => ch.id === manualState.activeChapter));
+    const activeCh = chapters[activeIdx] || chapters[0];
+    manualState.activeChapter = activeCh.id;
+
+    let bodyHtml = '';
+
+    if (activeCh.id === 'background') {
+      bodyHtml = `
+        <div class="manual-section-lead">
+          <p>
+            1951 年 8 月 16 日，河谷小鎮（Pont-Saint-Esprit）爆發詭異病徵，五位身懷秘密的調查員踏入鎮內展開調查。玩家需透過移動、調查、籌集線索與推進階段揭開異狀源頭，同時應對弱點與牌庫耗盡帶來的危機。
+          </p>
+        </div>
+
+        <div class="manual-const-block">
+          <div class="manual-const-head">
+            <span>【背景數值校對・對齊程式常數】</span>
+            <small>即時同步目前 ${C.playerCount} 人局參數</small>
           </div>
-          <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;color:var(--parchment-dim);line-height:1.68;">
-            <div><strong style="color:var(--gold-bright);">1. 隊長規則：</strong>初始 8 HP（其餘 6 HP）。與隊長同地點時，所有傷害皆由隊長承受，且僅隊長能接受治療。多人局隊長禁入【聖堂樓閣】。隊長死亡不直接導致結局 1 失敗。</div>
-            <div><strong style="color:var(--gold-bright);">2. 手牌上限與出牌：</strong>滿血上限 3 張，每損 1 HP 上限 +1。打出手牌不耗 AP，但每回合主動出牌上限 3 張。幫助卡可指定全場任意玩家，其餘限對自己使用。</div>
-            <div><strong style="color:var(--gold-bright);">3. 弱點卡強制規則：</strong>抽到立即亮出並生效，不佔手牌上限與出牌額度，不可棄掉規避，結算後進棄牌堆。</div>
-            <div><strong style="color:var(--gold-bright);">4. 王炸規則：</strong>原始擲骰或經調整／幫助卡湊出 6-6-6 時，直接獲得 1 線索並抽 1 牌。</div>
-            <div><strong style="color:var(--gold-bright);">5. 死亡掉落與結局 2：</strong>玩家陣亡時線索掉落在當地，其他人可花 1 AP 拾取。1～2 人局牌庫第 1 次抽乾、3～4 人局第 2 次抽乾，或全員陣亡／全場無線索可推進時，立即觸發結局 2。</div>
-            <div><strong style="color:var(--gold-bright);">6. 偏執的記錄者逃離：</strong>本局第 3 階段於【村郊祭壇】自持至少 ${GameEngine.getChroniclerClueThreshold()} 線索時，可在「秘密查看身分」視窗內點擊逃離按鈕（耗 1 AP），避免提前洩漏身分。</div>
-          </div>
-          <div class="modal-footer">
-            <button type="button" class="btn-gold" id="btn-close-rules">關閉</button>
+          <div class="manual-const-grid">
+            <div class="manual-const-cell" data-const-key="START_LOCATION">
+              <span class="const-label">起始地點</span>
+              <strong class="const-val">${esc(C.startLocationName)}</strong>
+              <code class="const-code">LOCATION_DEFS.hospital</code>
+            </div>
+            <div class="manual-const-cell" data-const-key="LOCATION_COUNT">
+              <span class="const-label">探索與終局地點</span>
+              <strong class="const-val">${C.locationCount} 處</strong>
+              <code class="const-code">LOCATION_ORDER.length</code>
+            </div>
+            <div class="manual-const-cell" data-const-key="STAGE_COUNT">
+              <span class="const-label">主線劇情階段</span>
+              <strong class="const-val">${C.stageCount} 階段（${C.endingCount} 結局）</strong>
+              <code class="const-code">STAGE_DEFS / ENDING_DEFS</code>
+            </div>
+            <div class="manual-const-cell" data-const-key="CARD_ASSETS_TOTAL">
+              <span class="const-label">全套卡牌原圖</span>
+              <strong class="const-val">${C.cardAssetTotal} 張實卡</strong>
+              <code class="const-code">CARD_IMAGES + LOCATION_IMAGES</code>
+            </div>
           </div>
         </div>
+
+        <div class="manual-card-strip">
+          <div class="manual-mini-card" data-manual-zoom-src="${esc(STAGE_DEFS[1].image)}" data-manual-zoom-title="${esc(STAGE_DEFS[1].name)}">
+            <div class="card-frame">${cardImgHtml(STAGE_DEFS[1].image, STAGE_DEFS[1].name)}</div>
+            <span>階段一任務卡</span>
+          </div>
+          <div class="manual-mini-card" data-manual-zoom-src="${esc(LOCATION_DEFS.hospital.image)}" data-manual-zoom-title="1. ${esc(LOCATION_DEFS.hospital.name)}">
+            <div class="card-frame">${cardImgHtml(LOCATION_DEFS.hospital.image, LOCATION_DEFS.hospital.name)}</div>
+            <span>起點：聖心市立醫院</span>
+          </div>
+        </div>
+      `;
+    } else if (activeCh.id === 'setup') {
+      bodyHtml = `
+        <ul class="manual-list">
+          <li>
+            <strong>角色與身分：</strong>
+            隊長（${C.captainHp} HP，依設定列規則可能受特定地點限制，如禁入【${esc(C.atticName)}】）、其他調查員（${C.investigatorHp} HP）及多款身分辨認卡（清醒的調查員、偏執的記錄者、古神的狂信徒、冷酷的現實主義者等）。
+          </li>
+          <li>
+            <strong>卡牌組成：</strong>
+            全套共 ${C.cardAssetTotal} 張卡牌原圖（含人物／身分卡、地點卡牌、階段與結局卡、行動／調整／幫助卡、弱點卡牌等；設定摘要亦顯示共同牌庫／牌組配置與抽乾結局觸發條件，依實際程式設定為準）。
+          </li>
+          <li>
+            <strong>人數與席次：</strong>
+            支援 1–4 人局，可自由搭配真人與 AI，並指定唯一隊長。
+          </li>
+          <li>
+            <strong>保密原則：</strong>
+            手牌與身分辨認卡屬私人資訊；多人連線時僅限本人檢視，設定頁不常駐攤開全部手牌。
+          </li>
+        </ul>
+
+        <div class="manual-const-block">
+          <div class="manual-const-head">
+            <span>【開局配置校對・對齊程式常數】</span>
+            <small>依目前 ${C.playerCount} 人局自動計算</small>
+          </div>
+          <div class="manual-const-grid">
+            <div class="manual-const-cell" data-const-key="CAPTAIN_INVESTIGATOR_HP">
+              <span class="const-label">隊長／調查員初始 HP</span>
+              <strong class="const-val">${C.captainHp} HP ／ ${C.investigatorHp} HP</strong>
+              <code class="const-code">maxHp = isCaptain ? 8 : 6</code>
+            </div>
+            <div class="manual-const-cell" data-const-key="HAND_LIMIT_FORMULA">
+              <span class="const-label">手牌上限規則</span>
+              <strong class="const-val">滿血 ${C.baseHandLimit} 張（每損 1 HP +1）</strong>
+              <code class="const-code">3 + (maxHp - hp)</code>
+            </div>
+            <div class="manual-const-cell" data-const-key="SHARED_DECK_SIZE">
+              <span class="const-label">共同牌庫張數</span>
+              <strong class="const-val">${C.deckSize} 張（1人37／2-4人49）</strong>
+              <code class="const-code">deck.length (${C.playerCount}P)</code>
+            </div>
+            <div class="manual-const-cell" data-const-key="DECK_EXHAUST_LIMIT">
+              <span class="const-label">牌庫抽乾結局門檻</span>
+              <strong class="const-val">第 ${C.exhaustLimit} 次抽乾觸發結局 2</strong>
+              <code class="const-code">exhaustLimit = n <= 2 ? 1 : 2</code>
+            </div>
+          </div>
+        </div>
+      `;
+    } else if (activeCh.id === 'turn') {
+      bodyHtml = `
+        <ol class="manual-steps-list">
+          <li>
+            <strong>回合開始：</strong>
+            確認目前行動者與可用行動點（AP），同步隊友狀態與最新事件提示（手牌未達上限時自動抽 1 牌）。
+          </li>
+          <li>
+            <strong>移動與探索：</strong>
+            沿著地點連線箭頭移動至相鄰地點，執行調查、互動或檢定（使用 3D6 骰檢定；僅在真人有可用調整牌時請求確認）。
+          </li>
+          <li>
+            <strong>階段推進與翻牌：</strong>
+            達成階段線索與站位目標後，翻開下一張階段卡並更新任務目標（例如階段一需累積線索並讓指定成員前往【${esc(C.atticName)}】推進至階段二）。
+          </li>
+        </ol>
+
+        <div class="manual-const-block">
+          <div class="manual-const-head">
+            <span>【行動數值校對・對齊程式常數】</span>
+            <small>核心 AP、出牌與檢定常數</small>
+          </div>
+          <div class="manual-const-grid">
+            <div class="manual-const-cell" data-const-key="DEFAULT_AP">
+              <span class="const-label">每回合預設行動點</span>
+              <strong class="const-val">${C.defaultAp} AP</strong>
+              <code class="const-code">DEFAULT_AP = 2</code>
+            </div>
+            <div class="manual-const-cell" data-const-key="MAX_ACTIVE_PLAYS">
+              <span class="const-label">每回合主動出牌上限</span>
+              <strong class="const-val">${C.maxActivePlays} 張（不耗 AP）</strong>
+              <code class="const-code">cardsPlayedThisTurn &lt; 3</code>
+            </div>
+            <div class="manual-const-cell" data-const-key="STAGE_CLUE_REQ">
+              <span class="const-label">階段一／二線索門檻</span>
+              <strong class="const-val">${C.stageClueReq} 個（人數 × 2）</strong>
+              <code class="const-code">players.length * 2</code>
+            </div>
+            <div class="manual-const-cell" data-const-key="ALTAR_ROLL_COST">
+              <span class="const-label">終局祭壇檢定消耗</span>
+              <strong class="const-val">${C.altarApCost} AP + ${C.altarClueCost} 線索（4D6）</strong>
+              <code class="const-code">startAltarRoll (≥3同點)</code>
+            </div>
+            <div class="manual-const-cell" data-const-key="JACKPOT_666">
+              <span class="const-label">王炸獎勵（6-6-6）</span>
+              <strong class="const-val">立即 +1 線索、抽 1 牌</strong>
+              <code class="const-code">isJackpot666</code>
+            </div>
+            <div class="manual-const-cell" data-const-key="CAPTAIN_SHIELD">
+              <span class="const-label">隊長同地規則</span>
+              <strong class="const-val">同地承傷、僅隊長受治</strong>
+              <code class="const-code">captainSameLocRule</code>
+            </div>
+          </div>
+        </div>
+      `;
+    } else if (activeCh.id === 'clue_request') {
+      bodyHtml = `
+        <ul class="manual-list">
+          <li>
+            <strong>發起索取：</strong>
+            當推進任務或行動缺少線索時，可向隊友發起「線索索取要求」。
+          </li>
+          <li>
+            <strong>接受：</strong>
+            隊友提供線索，線索標記飛入團隊進度條並更新數值，隨即於左上角顯示「任務線索已籌集」提示。
+          </li>
+          <li>
+            <strong>拒絕：</strong>
+            不扣除該隊友任何線索，視窗關閉並可改向其他隊友求助或取消推進；AI 隊友亦依策略判斷，不得硬扣。
+          </li>
+          <li>
+            <strong>連線隔離：</strong>
+            索取通知僅送達被索取的隊友端，避免全場干擾或狀態不同步。
+          </li>
+        </ul>
+
+        <div class="manual-callout gold">
+          <div class="manual-callout-title">✦ 實機與 AI 策略對應說明</div>
+          <p>
+            當發起者自身持有線索不足時，系統會彈出做舊羊皮紙「隊友線索索取要求」通知框供被請求隊友選擇【接受】或【拒絕】。若對方為 AI，會依自身秘密陣營（如清醒調查員配合、偏執記錄者保留逃離線索、古神狂信徒伺機阻撓）獨立表態，絕不強行扣除。
+          </p>
+        </div>
+      `;
+    } else if (activeCh.id === 'weakness') {
+      bodyHtml = `
+        <ul class="manual-list">
+          <li>
+            <strong>抽牌者本人：</strong>
+            抽到弱點牌時顯示卡面、來源與結算效果，並提供「確認」按鈕；結算完成後立即回收並清除遮罩。
+          </li>
+          <li>
+            <strong>其他玩家：</strong>
+            僅以非阻斷式通知／簡短卡面預覽展示「誰抽到了哪張弱點牌」，不顯示「確認／確定」按鈕，也不會因此卡住回合。
+          </li>
+        </ul>
+
+        <div class="manual-callout crimson">
+          <div class="manual-callout-title">⚠️ 弱點牌強制結算規則</div>
+          <p>
+            共同牌庫內共含 <strong>10 張弱點牌</strong>（體內灼燒幻覺×2、視線扭曲×1、封鎖與戒嚴×2、集體歇斯底里×1、麥角與夢魘×2、深淵回響×2）。抽到時須立即亮出並生效，不佔手牌上限、不可棄掉規避、不佔每回合 3 張主動出牌額度，結算後直接進入棄牌堆。
+          </p>
+        </div>
+
+        <div class="manual-card-strip">
+          <div class="manual-mini-card" data-manual-zoom-src="${esc(CARD_IMAGES.weak_ergot)}" data-manual-zoom-title="弱點卡：麥角與夢魘">
+            <div class="card-frame">${cardImgHtml(CARD_IMAGES.weak_ergot, '弱點卡：麥角與夢魘')}</div>
+            <span>弱點卡範例（點擊放大）</span>
+          </div>
+          <div class="manual-mini-card" data-manual-zoom-src="${esc(CARD_IMAGES.weak_lockdown)}" data-manual-zoom-title="弱點卡：封鎖與戒嚴">
+            <div class="card-frame">${cardImgHtml(CARD_IMAGES.weak_lockdown, '弱點卡：封鎖與戒嚴')}</div>
+            <span>弱點卡範例（點擊放大）</span>
+          </div>
+        </div>
+      `;
+    } else if (activeCh.id === 'ending') {
+      bodyHtml = `
+        <div class="manual-section-lead">
+          <p>
+            依各階段卡與結局卡條件結算（包含達成最終調查目標或觸發牌庫抽乾等結局機制，例如設定摘要所列之第 2 次抽乾觸發結局 2）。遊戲結束後將透過 3D 結局翻牌揭曉結局原圖、全員身分辨認卡、個人稱號徽章與本局數據明細。
+          </p>
+        </div>
+
+        <div class="manual-const-block">
+          <div class="manual-const-head">
+            <span>【結局與身分勝利校對・對齊程式常數】</span>
+            <small>依目前 ${C.playerCount} 人局自動同步</small>
+          </div>
+          <div class="manual-const-grid">
+            <div class="manual-const-cell" data-const-key="ENDING_1_COND">
+              <span class="const-label">結局 1（阻止典禮）</span>
+              <strong class="const-val">階段三於【${esc(C.altarName)}】4D6 ≥3同點</strong>
+              <code class="const-code">ENDING_DEFS[1]</code>
+            </div>
+            <div class="manual-const-cell" data-const-key="ENDING_2_COND">
+              <span class="const-label">結局 2（小鎮沉淪）</span>
+              <strong class="const-val">第 ${C.exhaustLimit} 次抽乾／全滅／無線索</strong>
+              <code class="const-code">ENDING_DEFS[2] (exhaust=${C.exhaustLimit})</code>
+            </div>
+            <div class="manual-const-cell" data-const-key="REALIST_HP_THRESHOLD">
+              <span class="const-label">冷酷的現實主義者</span>
+              <strong class="const-val">全員存活且總 HP ≥ ${C.realistHpThreshold}</strong>
+              <code class="const-code">players.length * 3</code>
+            </div>
+            <div class="manual-const-cell" data-const-key="CHRONICLER_ESCAPE_CLUES">
+              <span class="const-label">偏執的記錄者逃離</span>
+              <strong class="const-val">階段三於祭壇自持 ≥ ${C.chroniclerThreshold} 線索</strong>
+              <code class="const-code">5 - Math.floor(n / 2)</code>
+            </div>
+          </div>
+        </div>
+
+        <ul class="manual-list compact">
+          <li><strong>隊長：</strong>存活並推進結局 1（多人局可於結算時猜測隊友真實身分）。</li>
+          <li><strong>清醒的調查員：</strong>協助全隊推進至結局 1。</li>
+          <li><strong>古神的狂信徒：</strong>遊戲結束前直接或間接害死任意 1 名其他玩家。</li>
+        </ul>
+
+        <div class="manual-card-strip">
+          <div class="manual-mini-card" data-manual-zoom-src="${esc(ENDING_DEFS[1].image)}" data-manual-zoom-title="${esc(ENDING_DEFS[1].name)}">
+            <div class="card-frame">${cardImgHtml(ENDING_DEFS[1].image, ENDING_DEFS[1].name)}</div>
+            <span>結局 1 卡面（點擊放大）</span>
+          </div>
+          <div class="manual-mini-card" data-manual-zoom-src="${esc(ENDING_DEFS[2].image)}" data-manual-zoom-title="${esc(ENDING_DEFS[2].name)}">
+            <div class="card-frame">${cardImgHtml(ENDING_DEFS[2].image, ENDING_DEFS[2].name)}</div>
+            <span>結局 2 卡面（點擊放大）</span>
+          </div>
+        </div>
+      `;
+    }
+
+    const prevCh = activeIdx > 0 ? chapters[activeIdx - 1] : null;
+    const nextCh = activeIdx < chapters.length - 1 ? chapters[activeIdx + 1] : null;
+
+    manualRoot.innerHTML = `
+      <div class="manual-backdrop" id="manual-backdrop">
+        <aside class="manual-drawer" role="dialog" aria-modal="true" aria-label="1951：被詛咒的麵包 遊戲說明書">
+          <header class="manual-header">
+            <div class="manual-title-wrap">
+              <span class="manual-kicker">INVESTIGATOR'S HANDBOOK • 1951</span>
+              <h2 class="manual-title">${SVG_ICONS.book} 《1951：被詛咒的麵包》遊戲說明書</h2>
+            </div>
+            <button type="button" class="manual-close-btn" id="btn-close-manual-top" title="關閉說明書（ESC）">✕</button>
+          </header>
+
+          <nav class="manual-tabs" aria-label="說明書章節導覽">
+            ${chapters
+              .map(
+                (ch) => `
+                <button
+                  type="button"
+                  class="manual-tab-btn ${ch.id === activeCh.id ? 'is-active' : ''}"
+                  data-manual-chapter="${ch.id}"
+                >
+                  <span class="manual-tab-num">${ch.num}</span>
+                  <span>${esc(ch.label)}</span>
+                </button>
+              `
+              )
+              .join('')}
+          </nav>
+
+          <div class="manual-body" id="manual-body">
+            <div class="manual-chapter-heading">
+              <span class="manual-chapter-badge">第 ${activeCh.num} 章</span>
+              <h3>${esc(activeCh.fullTitle)}</h3>
+            </div>
+            ${bodyHtml}
+          </div>
+
+          <footer class="manual-footer">
+            <div class="manual-nav-btns">
+              <button type="button" class="btn-ghost btn-sm" id="btn-manual-prev" ${prevCh ? '' : 'disabled'}>
+                ← ${prevCh ? esc(prevCh.label) : '第一章'}
+              </button>
+              <button type="button" class="btn-ghost btn-sm" id="btn-manual-next" ${nextCh ? '' : 'disabled'}>
+                ${nextCh ? esc(nextCh.label) : '最終章'} →
+              </button>
+            </div>
+            <button type="button" class="btn-gold btn-sm" id="btn-close-manual-bottom">關閉說明書（ESC）</button>
+          </footer>
+        </aside>
       </div>
     `;
-    document.getElementById('btn-close-rules').addEventListener('click', () => {
-      uiState.rulesModal = false;
-      renderModals();
+
+    const backdrop = document.getElementById('manual-backdrop');
+    if (backdrop) {
+      backdrop.addEventListener('click', (e) => {
+        if (e.target.id === 'manual-backdrop') {
+          SoundFX.playSoftClick();
+          closeGameManual();
+        }
+      });
+    }
+
+    ['btn-close-manual-top', 'btn-close-manual-bottom'].forEach((id) => {
+      const btn = document.getElementById(id);
+      if (btn) {
+        btn.addEventListener('click', () => {
+          SoundFX.playSoftClick();
+          closeGameManual();
+        });
+      }
+    });
+
+    manualRoot.querySelectorAll('[data-manual-chapter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        manualState.activeChapter = btn.dataset.manualChapter;
+        renderManualDrawer();
+        const bodyEl = document.getElementById('manual-body');
+        if (bodyEl) bodyEl.scrollTop = 0;
+      });
+    });
+
+    const prevBtn = document.getElementById('btn-manual-prev');
+    if (prevBtn && prevCh) {
+      prevBtn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        manualState.activeChapter = prevCh.id;
+        renderManualDrawer();
+      });
+    }
+
+    const nextBtn = document.getElementById('btn-manual-next');
+    if (nextBtn && nextCh) {
+      nextBtn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        manualState.activeChapter = nextCh.id;
+        renderManualDrawer();
+      });
+    }
+
+    manualRoot.querySelectorAll('[data-manual-zoom-src]').forEach((card) => {
+      card.addEventListener('click', () => {
+        openLightbox(card.dataset.manualZoomSrc, card.dataset.manualZoomTitle || '');
+      });
     });
   }
 
