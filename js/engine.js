@@ -185,6 +185,8 @@ const GameEngine = (() => {
       lastRollSummary: null,
       clueRequest: null,
       clueRequestDeclinedRound: {},
+      weaknessReveal: null,
+      weaknessQueue: [],
       pendingModals: [],
       handHidden: false,
       ending: null,
@@ -221,6 +223,10 @@ const GameEngine = (() => {
   function resetState() {
     state = null;
     emit();
+  }
+
+  function hasBlockingModal() {
+    return Boolean(state && (state.pendingModals.length > 0 || state.weaknessReveal));
   }
 
   function getHumanActiveCount() {
@@ -265,7 +271,7 @@ const GameEngine = (() => {
   }
 
   function requestEndTurn() {
-    if (state.phase !== 'playing' || state.activeRoll || state.pendingModals.length > 0) return;
+    if (state.phase !== 'playing' || state.activeRoll || hasBlockingModal()) return;
     const player = getActivePlayer();
     const limit = getHandLimit(player);
     if (player.hand.length > limit) {
@@ -370,13 +376,7 @@ const GameEngine = (() => {
     const deckNowEmpty = state.deck.length === 0;
 
     if (def.category === 'weakness') {
-      addLog(`⚠️「${player.name}」抽到弱點卡【${def.name}】，須立即亮出並生效！`, 'danger');
-      state.pendingModals.push({
-        type: 'weakness',
-        card,
-        drawerId: player.id,
-        causePlayerId: opts.causePlayerId || getActivePlayer().id,
-      });
+      handleWeaknessDrawn(card, player, opts.causePlayerId || getActivePlayer().id, opts.reason || '抽牌');
     } else {
       player.hand.push(card);
       addLog(`「${player.name}」抽了 1 張牌（${opts.reason || '抽牌'}）。`, 'info');
@@ -597,7 +597,7 @@ const GameEngine = (() => {
   }
 
   function moveActivePlayer(destId) {
-    if (state.phase !== 'playing' || state.activeRoll || state.pendingModals.length > 0) return false;
+    if (state.phase !== 'playing' || state.activeRoll || hasBlockingModal()) return false;
     const player = getActivePlayer();
     const check = canMoveTo(player, destId);
     if (!check.ok) {
@@ -631,7 +631,7 @@ const GameEngine = (() => {
   // 階段推進與身分辨認卡發放
   // ================================
   function canSubmitStageClues() {
-    if (state.phase !== 'playing' || state.activeRoll || state.pendingModals.length > 0) return null;
+    if (state.phase !== 'playing' || state.activeRoll || hasBlockingModal()) return null;
     const needed = state.players.length * 2;
     const active = getActivePlayer();
 
@@ -887,7 +887,7 @@ const GameEngine = (() => {
   // 拾取死亡隊友掉落線索
   // ================================
   function pickupDroppedClues() {
-    if (state.phase !== 'playing' || state.activeRoll || state.pendingModals.length > 0) return false;
+    if (state.phase !== 'playing' || state.activeRoll || hasBlockingModal()) return false;
     const player = getActivePlayer();
     const loc = state.locations[player.location];
     if (loc.droppedClues <= 0 || player.ap < 1) return false;
@@ -1051,7 +1051,7 @@ const GameEngine = (() => {
   }
 
   function startSearchRoll() {
-    if (state.phase !== 'playing' || state.activeRoll || state.pendingModals.length > 0) return false;
+    if (state.phase !== 'playing' || state.activeRoll || hasBlockingModal()) return false;
     const player = getActivePlayer();
     const locId = player.location;
     if (locId === 'altar') return startAltarRoll();
@@ -1104,7 +1104,7 @@ const GameEngine = (() => {
   }
 
   function startAltarRoll() {
-    if (state.phase !== 'playing' || state.activeRoll || state.pendingModals.length > 0) return false;
+    if (state.phase !== 'playing' || state.activeRoll || hasBlockingModal()) return false;
     const check = canStartAltarRoll();
     if (!check.ok) {
       addLog(`無法於祭壇擲骰：${check.reason}`, 'danger');
@@ -1395,13 +1395,7 @@ const GameEngine = (() => {
       if (card.uid === keepUid) {
         const def = CARD_DEFS[card.cardId];
         if (def.category === 'weakness') {
-          addLog(`⚠️「${player.name}」在旅店閣樓保留了弱點卡【${def.name}】，立即生效！`, 'danger');
-          state.pendingModals.unshift({
-            type: 'weakness',
-            card,
-            drawerId: player.id,
-            causePlayerId: player.id,
-          });
+          handleWeaknessDrawn(card, player, player.id, '旅店閣樓保留');
         } else {
           player.hand.push(card);
           addLog(`🗝️「${player.name}」於旅店閣樓保留了 1 張牌，其餘棄入棄牌堆。`, 'info');
@@ -1458,7 +1452,7 @@ const GameEngine = (() => {
   // 主動打出手牌（自身行動與生存卡、幫助卡）
   // ================================
   function playActionCard(cardUid, targetPlayerId = null, extraOption = null) {
-    if (state.phase !== 'playing' || state.activeRoll || state.pendingModals.length > 0) return false;
+    if (state.phase !== 'playing' || state.activeRoll || hasBlockingModal()) return false;
     const player = getActivePlayer();
     if (player.cardsPlayedThisTurn >= 3) {
       addLog(`「${player.name}」本回合主動出牌已達上限（3 張）！`, 'danger');
@@ -1580,15 +1574,75 @@ const GameEngine = (() => {
   }
 
   // ================================
-  // 弱點卡強制結算
+  // 弱點卡獨立狀態機（weaknessReveal）與強制結算
+  // - AI 抽到：立即結算並發送非阻斷式觀察者通知（絕不彈出阻塞確認視窗）
+  // - 真人抽到：進入獨立 state.weaknessReveal（與故事翻牌／線索索取分離），僅抽牌者顯示「確認」鍵
   // ================================
-  function confirmWeaknessModal() {
-    const idx = state.pendingModals.findIndex((m) => m.type === 'weakness');
-    if (idx === -1) return;
-    const modal = state.pendingModals.splice(idx, 1)[0];
-    const { card, drawerId, causePlayerId } = modal;
+  function handleWeaknessDrawn(card, player, causePlayerId, source = '抽牌') {
+    const def = CARD_DEFS[card.cardId];
+    addLog(`⚠️「${player.name}」抽到弱點卡【${def.name}】（${source}），立即亮出並生效！`, 'danger', {
+      silentToast: true,
+    });
+
+    if (player.isAI) {
+      // AI 隊友不彈出任何阻塞視窗：立即結算並對其他人發送非阻斷式展示通知（無確認鍵）
+      const result = applyWeaknessCardEffect(card, player.id, causePlayerId);
+      emitEvent({
+        type: 'weakness_observer_notice',
+        id: uidCounter++,
+        cardId: card.cardId,
+        cardName: def.name,
+        cardImage: def.image,
+        summary: def.summary,
+        drawerId: player.id,
+        drawerName: player.name,
+        drawerIsAI: true,
+        source,
+        shielded: Boolean(result && result.shielded),
+      });
+      checkGameOverConditions();
+      return;
+    }
+
+    // 真人玩家抽到：進入獨立 weaknessReveal（佇列支援連抽防覆蓋）
+    const revealObj = {
+      id: uidCounter++,
+      card,
+      cardId: card.cardId,
+      drawerId: player.id,
+      drawerName: player.name,
+      drawerIsAI: false,
+      source,
+      causePlayerId,
+      createdAt: Date.now(),
+    };
+
+    if (!state.weaknessReveal) {
+      state.weaknessReveal = revealObj;
+    } else {
+      state.weaknessQueue.push(revealObj);
+    }
+
+    // 同時發送事件供非抽牌端（如雙開／遠端觀察者視角）以非阻斷預覽通知顯示，無確認鍵
+    emitEvent({
+      type: 'weakness_human_drawn',
+      id: revealObj.id,
+      cardId: card.cardId,
+      cardName: def.name,
+      cardImage: def.image,
+      summary: def.summary,
+      drawerId: player.id,
+      drawerName: player.name,
+      drawerIsAI: false,
+      source,
+      shielded: Boolean(player.weaknessShield && ['weak_burn', 'weak_vision', 'weak_lockdown'].includes(card.cardId)),
+    });
+  }
+
+  function applyWeaknessCardEffect(card, drawerId, causePlayerId) {
     const drawer = getPlayer(drawerId);
     const def = CARD_DEFS[card.cardId];
+    let shielded = false;
 
     // 弱點卡先放回棄牌堆
     state.discardPile.push(card);
@@ -1597,6 +1651,7 @@ const GameEngine = (() => {
     const consumeShield = (p) => {
       if (p && p.weaknessShield) {
         p.weaknessShield = false;
+        shielded = true;
         addLog(`🛡️「${p.name}」身上的【破除幻覺】護盾發動，抵銷了【${def.name}】的效果！`, 'success');
         return true;
       }
@@ -1693,16 +1748,33 @@ const GameEngine = (() => {
       }
     }
 
+    return { shielded };
+  }
+
+  function confirmWeaknessReveal() {
+    if (!state || !state.weaknessReveal) return false;
+    const reveal = state.weaknessReveal;
+    // 先移除目前 weaknessReveal 並推進佇列，杜絕任何重入或殘留鎖定
+    state.weaknessReveal = state.weaknessQueue.length > 0 ? state.weaknessQueue.shift() : null;
+
+    applyWeaknessCardEffect(reveal.card, reveal.drawerId, reveal.causePlayerId);
+
     // 若抽牌者剛死亡且正是其回合、且沒有剩餘彈窗，換下一位
     if (!checkGameOverConditions()) {
       const active = getActivePlayer();
-      if (active.dead && state.pendingModals.length === 0) {
+      if (active.dead && !hasBlockingModal()) {
         finishCurrentTurn();
-        return;
+        return true;
       }
     }
 
     emit();
+    return true;
+  }
+
+  // 向下相容別名
+  function confirmWeaknessModal() {
+    return confirmWeaknessReveal();
   }
 
   function resolveErgotDiscard(playerId, cardUid) {
@@ -1817,6 +1889,9 @@ const GameEngine = (() => {
     state.ending = endingNum;
     state.endingReason = reason;
     state.activeRoll = null;
+    state.clueRequest = null;
+    state.weaknessReveal = null;
+    state.weaknessQueue = [];
     state.pendingModals = [];
 
     // 若單人局或隊長已死或結局 2，自動鎖定無需隊長猜測；若隊長為 AI 則自動推測並鎖定
@@ -1990,6 +2065,7 @@ const GameEngine = (() => {
     getMapRemainingClues,
     startGame,
     resetState,
+    hasBlockingModal,
     getHumanActiveCount,
     canMoveTo,
     moveActivePlayer,
@@ -2013,6 +2089,7 @@ const GameEngine = (() => {
     skipTownhallHeal,
     resolveBelltowerChoice,
     playActionCard,
+    confirmWeaknessReveal,
     confirmWeaknessModal,
     resolveErgotDiscard,
     resolveExcessDiscard,

@@ -6918,6 +6918,181 @@ button .ui-ico {
   }
 }
 
+/* =========================================================
+   獨立弱點牌展示層：抽牌者置中確認（#weakness-root）與非抽牌者非阻斷通知（#weakness-observer-root）
+   ========================================================= */
+#weakness-root:empty {
+  display: none;
+  pointer-events: none;
+}
+
+.weakness-reveal-backdrop {
+  z-index: 165;
+}
+
+.weakness-meta-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 非抽牌者弱點展示通知層：嚴格 pointer-events: none，絕不阻斷點擊、無任何確認鍵、自動逾時回收 */
+.weakness-observer-stack {
+  position: fixed;
+  top: 74px;
+  right: 16px;
+  z-index: 185;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(368px, calc(100vw - 32px));
+  pointer-events: none;
+  background: transparent;
+}
+
+.weakness-observer-stack:empty {
+  display: none;
+}
+
+.weakness-observer-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px 13px;
+  border-radius: 10px;
+  background:
+    radial-gradient(circle at 12% 18%, rgba(158, 43, 60, 0.28), transparent 58%),
+    linear-gradient(158deg, rgba(31, 22, 26, 0.96), rgba(22, 26, 31, 0.96));
+  border: 1px solid rgba(186, 68, 86, 0.72);
+  box-shadow:
+    0 14px 32px rgba(0, 0, 0, 0.72),
+    0 0 22px rgba(139, 38, 53, 0.32),
+    inset 0 1px 0 rgba(216, 204, 184, 0.14);
+  color: var(--parchment);
+  pointer-events: none;
+  overflow: hidden;
+  animation: weaknessObsSlideIn 0.34s cubic-bezier(0.18, 0.89, 0.28, 1.05) both;
+}
+
+.weakness-observer-card.is-leaving {
+  animation: weaknessObsFadeOut 0.52s ease forwards;
+}
+
+.weakness-obs-thumb {
+  width: 56px;
+  aspect-ratio: 3 / 4;
+  border-radius: 6px;
+  border: 1px solid rgba(197, 155, 95, 0.5);
+  background: #14171b;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+}
+
+.weakness-obs-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.weakness-obs-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.weakness-obs-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.weakness-obs-kicker {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #f0b0ba;
+}
+
+.weakness-obs-src {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(45, 53, 60, 0.85);
+  border: 1px solid rgba(197, 155, 95, 0.38);
+  color: #e6d2aa;
+  white-space: nowrap;
+}
+
+.weakness-obs-title {
+  font-family: var(--font-serif);
+  font-size: 13.5px;
+  line-height: 1.3;
+  color: #f4e6d2;
+}
+
+.weakness-obs-title strong {
+  color: #ecc882;
+}
+
+.weakness-obs-desc {
+  font-size: 11.5px;
+  line-height: 1.42;
+  color: rgba(216, 204, 184, 0.88);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.weakness-obs-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #b83a4d, #d69c52);
+  transform-origin: left center;
+  animation: weaknessObsCountdown 4.2s linear forwards;
+}
+
+@keyframes weaknessObsSlideIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(26px, -6px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes weaknessObsFadeOut {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(22px, -4px, 0) scale(0.96);
+  }
+}
+
+@keyframes weaknessObsCountdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+
 
 
 

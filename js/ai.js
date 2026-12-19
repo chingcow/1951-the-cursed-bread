@@ -80,10 +80,10 @@ const GameAI = (() => {
     const rollDelay = isFast ? FAST_MS : NORMAL_ROLL_MS;
     const modalDelay = isFast ? FAST_MS : NORMAL_MODAL_MS;
 
-    // 1. 檢查待處理彈窗：階段卡與弱點卡一律暫停等待玩家按【確認並繼續】，絕不自動跳過
+    // 1. 檢查待處理彈窗：階段卡與真人輪流交接一律暫停等待玩家操作；AI 弱點已即時結算不阻斷
     if (state.pendingModals.length > 0) {
       const m = state.pendingModals[0];
-      if (m.type === 'stage' || m.type === 'weakness' || m.type === 'turn_handoff') {
+      if (m.type === 'stage' || m.type === 'turn_handoff') {
         if (m.type === 'stage') fastForwardPlayerId = null;
         return;
       }
@@ -117,6 +117,11 @@ const GameAI = (() => {
         timerId = setTimeout(() => aiResolveExcessDiscard(m), modalDelay);
         return;
       }
+      return;
+    }
+
+    // 1b. 若目前有真人抽牌者尚未確認其個人弱點牌，暫停 AI 推進等待抽牌者本人確認
+    if (state.weaknessReveal) {
       return;
     }
 

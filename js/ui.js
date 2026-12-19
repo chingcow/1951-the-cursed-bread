@@ -603,6 +603,7 @@ const GameUI = (() => {
     currentScreen = 'setup';
     stopTitleFx();
     GameAI.stop();
+    clearWeaknessUI({ clearObservers: true });
     if (aiSupportRoot) aiSupportRoot.innerHTML = '';
 
     const n = setupState.playerCount;
@@ -929,6 +930,187 @@ const GameUI = (() => {
   manualRoot.id = 'manual-root';
   document.body.appendChild(manualRoot);
 
+  // 獨立「弱點牌抽牌者確認層」（僅抽牌者本人顯示「確認」按鈕，與故事翻牌／線索索取分離）
+  const weaknessRevealRoot = document.createElement('div');
+  weaknessRevealRoot.id = 'weakness-root';
+  document.body.appendChild(weaknessRevealRoot);
+
+  // 獨立「非抽牌者弱點展示通知層」（嚴格 pointer-events: none、無確認鍵、3.8~4.3 秒自動回收）
+  const weaknessObserverRoot = document.createElement('div');
+  weaknessObserverRoot.id = 'weakness-observer-root';
+  weaknessObserverRoot.className = 'weakness-observer-stack';
+  document.body.appendChild(weaknessObserverRoot);
+
+  const weaknessRevealState = {
+    activeId: null,
+    observerTimers: new Set(),
+  };
+
+  function isLocalDrawerForWeakness(reveal) {
+    if (!reveal) return false;
+    // AI 隊友永遠不彈出任何阻塞確認視窗
+    if (reveal.drawerIsAI) return false;
+    // 若處於雙開／遠端房間同步模式（有指定本端座位 ID），僅抽牌者本人端顯示確認鍵
+    if (typeof window.__CURSED_BREAD_VIEWER_ID__ === 'string' && window.__CURSED_BREAD_VIEWER_ID__) {
+      return reveal.drawerId === window.__CURSED_BREAD_VIEWER_ID__;
+    }
+    return true;
+  }
+
+  function clearWeaknessUI(opts = {}) {
+    weaknessRevealState.activeId = null;
+    weaknessRevealRoot.innerHTML = '';
+    if (opts.clearObservers) {
+      weaknessRevealState.observerTimers.forEach((t) => clearTimeout(t));
+      weaknessRevealState.observerTimers.clear();
+      weaknessObserverRoot.innerHTML = '';
+    }
+  }
+
+  // 非抽牌者（其他玩家／AI 抽牌同步）專用：非阻斷式弱點牌預覽通知，嚴禁顯示確認鍵，自動逾時回收
+  function showWeaknessObserverNotice(payload) {
+    if (!payload) return;
+    if (!GameAI.isFastForwarding()) {
+      SoundFX.playWeaknessSting();
+    }
+
+    const cardEl = document.createElement('div');
+    cardEl.className = 'weakness-observer-card';
+    cardEl.setAttribute('role', 'status');
+    cardEl.setAttribute('aria-live', 'polite');
+    cardEl.dataset.weaknessObserverId = String(payload.id || '');
+    cardEl.innerHTML = `
+      <div class="card-frame weakness-obs-thumb">
+        ${cardImgHtml(payload.cardImage, payload.cardName)}
+      </div>
+      <div class="weakness-obs-body">
+        <div class="weakness-obs-top">
+          <span class="weakness-obs-kicker">⚠️ 弱點牌展示通知</span>
+          <span class="weakness-obs-src">${esc(payload.source || '抽牌')}</span>
+        </div>
+        <div class="weakness-obs-title">
+          ${payload.drawerIsAI ? '🤖 ' : ''}<strong>${esc(payload.drawerName)}</strong> 抽到了【${esc(payload.cardName)}】
+        </div>
+        <div class="weakness-obs-desc">
+          ${
+            payload.shielded
+              ? '🛡️ 已由【破除幻覺】護盾抵銷本次弱點效果！'
+              : esc(payload.summary || '立即生效並置入棄牌堆。')
+          }
+        </div>
+      </div>
+      <div class="weakness-obs-progress" aria-hidden="true"></div>
+    `;
+
+    weaknessObserverRoot.appendChild(cardEl);
+    while (weaknessObserverRoot.children.length > 3) {
+      weaknessObserverRoot.firstElementChild.remove();
+    }
+
+    const fadeTimer = setTimeout(() => {
+      weaknessRevealState.observerTimers.delete(fadeTimer);
+      cardEl.classList.add('is-leaving');
+    }, 3800);
+    const removeTimer = setTimeout(() => {
+      weaknessRevealState.observerTimers.delete(removeTimer);
+      if (cardEl.parentNode) cardEl.remove();
+    }, 4350);
+
+    weaknessRevealState.observerTimers.add(fadeTimer);
+    weaknessRevealState.observerTimers.add(removeTimer);
+  }
+
+  // 同步獨立 weaknessReveal 狀態至 #weakness-root（僅抽牌者本人顯示置中聚焦卡面與「確認」按鈕）
+  function syncWeaknessRevealUI(state) {
+    if (!state || state.phase !== 'playing' || !state.weaknessReveal) {
+      clearWeaknessUI();
+      return;
+    }
+
+    // 階段翻牌或交接進行中先暫緩顯示，待前置彈窗關閉後無縫浮現，避免疊層衝突
+    if (state.pendingModals.length > 0) {
+      weaknessRevealState.activeId = null;
+      weaknessRevealRoot.innerHTML = '';
+      return;
+    }
+
+    const reveal = state.weaknessReveal;
+
+    // 非抽牌者（例如雙開／遠端其他玩家視角）：絕不顯示阻塞彈窗與確認按鈕！
+    if (!isLocalDrawerForWeakness(reveal)) {
+      weaknessRevealState.activeId = null;
+      weaknessRevealRoot.innerHTML = '';
+      return;
+    }
+
+    if (weaknessRevealState.activeId === reveal.id && weaknessRevealRoot.innerHTML !== '') {
+      return;
+    }
+    weaknessRevealState.activeId = reveal.id;
+
+    const def = CARD_DEFS[reveal.card.cardId];
+    const drawer = GameEngine.getPlayer(reveal.drawerId);
+    const shielded = Boolean(
+      drawer && drawer.weaknessShield && ['weak_burn', 'weak_vision', 'weak_lockdown'].includes(reveal.card.cardId)
+    );
+    const soundKey = `weak-${reveal.id}`;
+    if (lastPlayedModalSoundKey !== soundKey) {
+      lastPlayedModalSoundKey = soundKey;
+      SoundFX.playWeaknessSting();
+    }
+
+    weaknessRevealRoot.innerHTML = `
+      <div class="modal-backdrop ritual-backdrop crimson-ritual weakness-reveal-backdrop" id="weakness-reveal-backdrop">
+        <div class="modal-box weakness-modal ritual-modal-enter" role="dialog" aria-modal="true" aria-label="弱點牌觸發確認">
+          <div class="ritual-banner crimson">⚠️ 弱點牌觸發 • CURSED WEAKNESS</div>
+          <div class="modal-header">
+            <h2 class="modal-title crimson">${esc(def.name)}</h2>
+            <div class="weakness-meta-chips">
+              <span class="stat-chip danger">抽牌者：${esc(drawer.name)}</span>
+              <span class="stat-chip">來源：${esc(reveal.source || '抽牌')}</span>
+            </div>
+          </div>
+          <div class="modal-card-showcase" style="grid-template-columns:210px 1fr;">
+            <div class="card-frame weakness-card-glow" data-zoom-src="${esc(def.image)}" data-zoom-title="${esc(def.name)}" id="weak-modal-img" title="點擊放大檢視完整卡面">
+              ${cardImgHtml(def.image, def.name)}
+            </div>
+            <div style="display:flex;flex-direction:column;gap:10px;">
+              <div style="font-size:14.5px;line-height:1.68;color:#f7dce0;font-weight:500;">
+                ${esc(def.summary)}
+              </div>
+              <div style="font-size:12px;color:var(--parchment-dim);">
+                抽到強制立即生效・不佔手牌上限與出牌額度・結算後進棄牌堆。
+              </div>
+              ${
+                shielded
+                  ? `<div class="setup-meta-note" style="border-left-color:var(--sage);color:#cce0d1;">
+                      🛡️ 「${esc(drawer.name)}」身上有【破除幻覺】護盾，確認後將自動抵銷此弱點效果！
+                    </div>`
+                  : ''
+              }
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn-crimson" id="btn-confirm-weakness" style="padding:10px 28px;font-size:14.5px;">確認</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const imgEl = document.getElementById('weak-modal-img');
+    if (imgEl) imgEl.addEventListener('click', () => openLightbox(def.image, def.name));
+
+    const confirmBtn = document.getElementById('btn-confirm-weakness');
+    if (confirmBtn) {
+      confirmBtn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        // 先立即清空獨立遮罩與 pointer-events，再交由引擎結算，徹底杜絕黑屏或停滯
+        clearWeaknessUI();
+        GameEngine.confirmWeaknessReveal();
+      });
+    }
+  }
+
   // 播放發光金色放大鏡線索從隊友板塊／地點飛向左上角團隊線索進度條
   function spawnFlyingClueOrb(fromPlayerId, amount = 1, delayMs = 0) {
     const launch = () => {
@@ -1236,7 +1418,7 @@ const GameUI = (() => {
     const currLocDef = LOCATION_DEFS[active.location];
     const exhaustLimit = state.players.length <= 2 ? 1 : 2;
     const isBlocked = Boolean(
-      isAiTurn || isTrayRolling || state.activeRoll || state.pendingModals.length > 0 || state.phase === 'ended'
+      isAiTurn || isTrayRolling || state.activeRoll || GameEngine.hasBlockingModal() || state.phase === 'ended'
     );
 
     // 輪到真人玩家回合：在無阻擋彈窗時觸發鐘鳴音效＋短暫中央橫幅＋底部板塊金光
@@ -1244,7 +1426,7 @@ const GameUI = (() => {
     if (
       state.phase === 'playing' &&
       !isAiTurn &&
-      state.pendingModals.length === 0 &&
+      !GameEngine.hasBlockingModal() &&
       !state.activeRoll
     ) {
       const turnKey = `${state.round}-${state.turnOrderCount}-${active.id}`;
@@ -1980,7 +2162,7 @@ const GameUI = (() => {
         const locId = el.dataset.locClick;
         const active = GameEngine.getActivePlayer();
         const isBlocked = Boolean(
-          active.isAI || isTrayRolling || state.activeRoll || state.pendingModals.length > 0 || state.phase === 'ended'
+          active.isAI || isTrayRolling || state.activeRoll || GameEngine.hasBlockingModal() || state.phase === 'ended'
         );
         if (!isBlocked && GameEngine.canMoveTo(active, locId).ok) {
           GameEngine.moveActivePlayer(locId);
@@ -2183,6 +2365,7 @@ const GameUI = (() => {
           GameAI.stop();
           stopTrayRollAnim();
           clearStageFlipTimer();
+          clearWeaknessUI({ clearObservers: true });
           closeGameManual();
           lastFlippedStageKey = '';
           endingFlipViewedKey = '';
@@ -2253,7 +2436,7 @@ const GameUI = (() => {
 
     const active = GameEngine.getActivePlayer();
     const isBlocked = Boolean(
-      active.isAI || isTrayRolling || state.activeRoll || state.pendingModals.length > 0 || state.phase === 'ended'
+      active.isAI || isTrayRolling || state.activeRoll || GameEngine.hasBlockingModal() || state.phase === 'ended'
     );
 
     const defs = `
@@ -2464,6 +2647,7 @@ const GameUI = (() => {
   // ================================
   function renderModals() {
     const state = GameEngine.getState();
+    syncWeaknessRevealUI(state);
     if (!state) {
       clearStageFlipTimer();
       modalRoot.innerHTML = '';
@@ -2484,7 +2668,6 @@ const GameUI = (() => {
       if (m.type === 'clue_request') return renderClueRequestModal(state);
       if (m.type === 'turn_handoff') return renderTurnHandoffModal(state, m);
       if (m.type === 'stage') return renderStageModal(state, m);
-      if (m.type === 'weakness') return renderWeaknessModal(state, m);
       if (m.type === 'ergot_discard') return renderErgotDiscardModal(state, m);
       if (m.type === 'inn_peek') return renderInnPeekModal(state, m);
       if (m.type === 'townhall_heal') return renderTownhallHealModal(state, m);
@@ -2493,6 +2676,12 @@ const GameUI = (() => {
     }
 
     clearStageFlipTimer();
+
+    if (state.weaknessReveal && isLocalDrawerForWeakness(state.weaknessReveal)) {
+      aiSupportRoot.innerHTML = '';
+      modalRoot.innerHTML = '';
+      return;
+    }
 
     if (state.activeRoll) {
       const roller = GameEngine.getPlayer(state.activeRoll.playerId);
@@ -2998,56 +3187,7 @@ const GameUI = (() => {
     });
   }
 
-  function renderWeaknessModal(state, m) {
-    const def = CARD_DEFS[m.card.cardId];
-    const drawer = GameEngine.getPlayer(m.drawerId);
-    const shielded = drawer && drawer.weaknessShield && ['weak_burn', 'weak_vision', 'weak_lockdown'].includes(m.card.cardId);
-    const soundKey = `weak-${m.card.uid}`;
-    if (lastPlayedModalSoundKey !== soundKey) {
-      lastPlayedModalSoundKey = soundKey;
-      SoundFX.playWeaknessSting();
-    }
-
-    modalRoot.innerHTML = `
-      <div class="modal-backdrop ritual-backdrop crimson-ritual">
-        <div class="modal-box weakness-modal ritual-modal-enter">
-          <div class="ritual-banner crimson">⚠️ 弱點觸發 • CURSED WEAKNESS</div>
-          <div class="modal-header">
-            <h2 class="modal-title crimson">${esc(def.name)}</h2>
-            <span class="stat-chip danger">${drawer.isAI ? '🤖 ' : ''}${esc(drawer.name)} 抽到</span>
-          </div>
-          <div class="modal-card-showcase" style="grid-template-columns:210px 1fr;">
-            <div class="card-frame weakness-card-glow" data-zoom-src="${esc(def.image)}" data-zoom-title="${esc(def.name)}" id="weak-modal-img">
-              ${cardImgHtml(def.image, def.name)}
-            </div>
-            <div style="display:flex;flex-direction:column;gap:10px;">
-              <div style="font-size:14.5px;line-height:1.68;color:#f7dce0;font-weight:500;">
-                ${esc(def.summary)}
-              </div>
-              <div style="font-size:12px;color:var(--parchment-dim);">
-                抽到強制立即生效・不佔手牌上限與出牌額度・結算後進棄牌堆。
-              </div>
-              ${
-                shielded
-                  ? `<div class="setup-meta-note" style="border-left-color:var(--sage);color:#cce0d1;">
-                      🛡️ 「${esc(drawer.name)}」身上有【破除幻覺】護盾，確認後將自動抵銷此弱點效果！
-                    </div>`
-                  : ''
-              }
-            </div>
-          </div>
-          <div class="modal-footer">
-            <button type="button" class="btn-crimson" id="btn-confirm-weakness" style="padding:10px 24px;font-size:14px;">確認並結算弱點效果</button>
-          </div>
-        </div>
-      </div>
-    `;
-    document.getElementById('weak-modal-img').addEventListener('click', () => openLightbox(def.image, def.name));
-    document.getElementById('btn-confirm-weakness').addEventListener('click', () => {
-      SoundFX.playSoftClick();
-      GameEngine.confirmWeaknessModal();
-    });
-  }
+  // 弱點牌展示已獨立抽離至 #weakness-root（syncWeaknessRevealUI）與 #weakness-observer-root（showWeaknessObserverNotice）
 
   function renderErgotDiscardModal(state, m) {
     const p = GameEngine.getPlayer(m.playerIds[0]);
@@ -4641,10 +4781,33 @@ const GameUI = (() => {
     loadNextBatch();
   }
 
+  // 支援以網址參數 ?viewer=p2 或 GameUI.setViewerId('p2') 指定本端玩家座位（供雙開房間／遠端非抽牌者同步驗證）
+  try {
+    const viewerParam = new URLSearchParams(window.location.search).get('viewer');
+    if (viewerParam) {
+      window.__CURSED_BREAD_VIEWER_ID__ = viewerParam;
+    }
+  } catch (e) {
+    // 忽略非標準環境
+  }
+
+  function setViewerId(playerId) {
+    window.__CURSED_BREAD_VIEWER_ID__ = playerId || null;
+    syncWeaknessRevealUI(GameEngine.getState());
+  }
+
   GameEngine.onEvent((evt) => {
     if (!evt) return;
     if (evt.type === 'action_toast') {
       pushActionToast(evt.text, evt.tone);
+    } else if (evt.type === 'weakness_observer_notice') {
+      // AI 隊友或其他非阻塞弱點抽牌：所有觀戰／隊友端一律以非阻斷式卡片預覽通知，絕不顯示確認鍵
+      showWeaknessObserverNotice(evt);
+    } else if (evt.type === 'weakness_human_drawn') {
+      // 真人抽到弱點牌時：若本端不是抽牌者（雙開／遠端其他玩家視角），改顯示非阻斷式通知且絕不顯示確認鍵
+      if (!isLocalDrawerForWeakness({ drawerId: evt.drawerId, drawerIsAI: false })) {
+        showWeaknessObserverNotice(evt);
+      }
     } else if (evt.type === 'clue_fly_fx') {
       spawnFlyingClueOrb(evt.fromPlayerId, evt.amount || 1, evt.delayMs || 0);
     } else if (evt.type === 'clue_gathered_toast') {
@@ -4688,5 +4851,5 @@ const GameUI = (() => {
   preloadAllCardImages();
   renderTitle();
 
-  return { openLightbox, closeLightbox };
+  return { openLightbox, closeLightbox, setViewerId, showWeaknessObserverNotice };
 })();
