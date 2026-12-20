@@ -8135,10 +8135,514 @@ button.dock-action-btn.is-disabled-action .act-sub {
   }
 }
 
+/* =========================================================
+   多語系切換器（繁 / 简 / EN）、手牌即時詳情條與英文防爆版樣式
+   （嚴格保持深石板灰 #1c2126／冷霧藍灰 #2d353c／羊皮紙 #d8ccb8／燈籠金 #c59b5f，零純白）
+   ========================================================= */
 
+/* 語系專屬字體堆疊 */
+html[lang="zh-Hans"],
+html.lang-zh-Hans {
+  --font-serif: "Noto Serif SC", "Noto Serif TC", Georgia, serif;
+  --font-sans: "Noto Sans SC", "Noto Sans TC", system-ui, sans-serif;
+}
 
+html[lang="en"],
+html.lang-en {
+  --font-serif: "Cinzel", "Noto Serif TC", Georgia, serif;
+  --font-sans: "Noto Sans TC", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+}
 
+/* 極簡三語切換膠囊（繁 / 简 / EN） */
+.lang-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(20, 25, 30, 0.88);
+  border: 1px solid rgba(197, 155, 95, 0.44);
+  box-shadow:
+    0 3px 12px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(216, 204, 184, 0.08);
+  flex-shrink: 0;
+}
 
+.lang-switcher .lang-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(216, 204, 184, 0.72);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  padding: 5px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
 
+.lang-switcher .lang-btn:hover:not(.is-active) {
+  color: #efe2ca;
+  background: rgba(197, 155, 95, 0.14);
+}
 
+.lang-switcher .lang-btn.is-active {
+  background: linear-gradient(180deg, rgba(197, 155, 95, 0.34), rgba(138, 102, 48, 0.42));
+  border-color: rgba(230, 194, 126, 0.72);
+  color: #f6e7c8;
+  box-shadow: 0 0 10px rgba(197, 155, 95, 0.24);
+}
 
+.lang-switcher.variant-title {
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.lang-switcher.variant-topbar {
+  padding: 2px;
+  gap: 1px;
+}
+
+.lang-switcher.variant-topbar .lang-btn {
+  font-size: 10.5px;
+  padding: 4px 6.5px;
+}
+
+/* 底部手牌多語詳情列（確保繁／簡／英玩家在原始卡面旁即時閱讀卡牌名稱與效果） */
+.dock-hand {
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: stretch;
+  gap: 3px;
+}
+
+.hand-detail-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: rgba(22, 27, 32, 0.88);
+  border: 1px solid rgba(197, 155, 95, 0.26);
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--parchment-dim);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.hand-detail-strip.is-active {
+  border-color: rgba(197, 155, 95, 0.56);
+  background: rgba(30, 36, 42, 0.94);
+}
+
+.hand-detail-strip .hds-name,
+.hand-detail-strip .hand-detail-name {
+  color: var(--gold-bright);
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.hand-detail-strip .hand-detail-sep {
+  color: rgba(197, 155, 95, 0.55);
+  flex-shrink: 0;
+}
+
+.hand-detail-strip .hds-desc,
+.hand-detail-strip .hand-detail-summary {
+  color: var(--parchment);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.hand-detail-strip .hds-hint,
+.hand-detail-strip .hand-detail-hint {
+  color: rgba(216, 204, 184, 0.68);
+  font-size: 10.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dock-hand .hand-strip {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+
+.dock-hand .hand-card-slot .card-frame {
+  height: clamp(86px, 12.6vh, 118px);
+}
+
+@media (max-width: 1220px) and (min-width: 960px) {
+  .dock-hand .hand-card-slot .card-frame {
+    height: clamp(78px, 11.4vh, 102px);
+  }
+}
+
+/* Lightbox 多語分類徽章與完整純文字效果說明 */
+.lightbox-cat-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(197, 155, 95, 0.18);
+  border: 1px solid rgba(197, 155, 95, 0.52);
+  color: #edd097;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+
+.lightbox-caption .lightbox-subtitle {
+  max-width: min(620px, 86vw);
+  text-align: center;
+  color: var(--parchment);
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(28, 33, 38, 0.88);
+  border: 1px solid rgba(197, 155, 95, 0.28);
+}
+
+/* =========================================================
+   英文版防爆版自適應排版（html[lang="en"] / .lang-en）
+   確保桌面與 iPad 橫向（1024px–1280px）不溢位、不錯位、不出現 … 截斷
+   ========================================================= */
+html[lang="en"] .mockup-topbar,
+.lang-en .mockup-topbar {
+  gap: 8px;
+}
+
+html[lang="en"] .topbar-title,
+.lang-en .topbar-title {
+  font-size: clamp(14px, 1.45vw, 18px);
+  letter-spacing: 0.04em;
+}
+
+html[lang="en"] .topbar-subtitle,
+.lang-en .topbar-subtitle {
+  font-size: 9px;
+  letter-spacing: 0.12em;
+}
+
+html[lang="en"] .stage-plaque-name,
+.lang-en .stage-plaque-name {
+  font-size: 11.5px;
+  letter-spacing: 0.01em;
+}
+
+html[lang="en"] .topbar-clue-row,
+.lang-en .topbar-clue-row {
+  font-size: 11px;
+  gap: 5px;
+}
+
+html[lang="en"] .topbar-round-pill,
+.lang-en .topbar-round-pill {
+  font-size: 11px;
+  padding: 3px 8px;
+}
+
+html[lang="en"] .mockup-arena,
+.lang-en .mockup-arena {
+  grid-template-columns: 244px minmax(0, 1fr) 232px;
+}
+
+html[lang="en"] .rail-player-card,
+.lang-en .rail-player-card {
+  padding: 6px 8px;
+  gap: 7px;
+}
+
+html[lang="en"] .rail-player-name,
+.lang-en .rail-player-name {
+  font-size: 12px;
+  letter-spacing: 0;
+}
+
+html[lang="en"] .rail-role-tag,
+.lang-en .rail-role-tag {
+  font-size: 10px;
+}
+
+html[lang="en"] .rail-stat-row,
+.lang-en .rail-stat-row {
+  font-size: 10.5px;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+html[lang="en"] .rail-stat-row.row-secondary,
+.lang-en .rail-stat-row.row-secondary {
+  font-size: 10px;
+  line-height: 1.25;
+}
+
+html[lang="en"] .rail-loc-text,
+.lang-en .rail-loc-text {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  word-break: break-word;
+}
+
+html[lang="en"] .rail-turn-badge,
+.lang-en .rail-turn-badge {
+  font-size: 9.5px;
+  padding: 2px 6px;
+  letter-spacing: 0.02em;
+}
+
+html[lang="en"] .loc-under-pill,
+.lang-en .loc-under-pill {
+  font-size: 9.5px;
+  padding: 1.5px 6px;
+  letter-spacing: 0.01em;
+}
+
+html[lang="en"] .loc-clue-badge,
+.lang-en .loc-clue-badge {
+  font-size: 10px;
+}
+
+html[lang="en"] .dice-tray-title,
+html[lang="en"] .tray-check-label,
+.lang-en .dice-tray-title,
+.lang-en .tray-check-label {
+  font-size: 11px;
+  letter-spacing: 0.01em;
+}
+
+html[lang="en"] .tray-target-line,
+.lang-en .tray-target-line {
+  font-size: 10.5px;
+}
+
+html[lang="en"] .bottom-player-dock,
+.lang-en .bottom-player-dock {
+  grid-template-columns: minmax(238px, 1.08fr) 108px minmax(192px, 0.9fr) minmax(240px, 1.24fr);
+  gap: 10px;
+}
+
+html[lang="en"] .dock-player-name,
+.lang-en .dock-player-name {
+  font-size: 11.5px;
+  letter-spacing: 0;
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+html[lang="en"] .dock-loc-chip,
+.lang-en .dock-loc-chip {
+  font-size: 9.5px;
+  padding: 1px 5px;
+  flex-shrink: 0;
+}
+
+html[lang="en"] .dock-vital-row,
+.lang-en .dock-vital-row {
+  font-size: 11.5px;
+  gap: 5px;
+}
+
+html[lang="en"] .dock-vital-label,
+.lang-en .dock-vital-label {
+  font-size: 10.5px;
+  min-width: 44px;
+}
+
+html[lang="en"] .dock-id-title,
+.lang-en .dock-id-title {
+  font-size: 10px;
+  letter-spacing: 0.02em;
+}
+
+html[lang="en"] .dock-id-btn,
+.lang-en .dock-id-btn {
+  font-size: 9.5px;
+  padding: 3px 5px;
+  letter-spacing: 0;
+}
+
+html[lang="en"] .dock-action-btn,
+.lang-en .dock-action-btn {
+  font-size: 11.5px;
+  padding: 4px 8px;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+html[lang="en"] .dock-action-btn .act-sub,
+.lang-en .dock-action-btn .act-sub {
+  font-size: 9.5px;
+}
+
+html[lang="en"] .dock-quota-note,
+.lang-en .dock-quota-note {
+  font-size: 10px;
+}
+
+html[lang="en"] .hand-detail-strip,
+.lang-en .hand-detail-strip {
+  font-size: 10.5px;
+  padding: 2.5px 7px;
+}
+
+html[lang="en"] .hand-detail-strip .hds-desc,
+html[lang="en"] .hand-detail-strip .hand-detail-summary,
+.lang-en .hand-detail-strip .hds-desc,
+.lang-en .hand-detail-strip .hand-detail-summary {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 英文版設定頁按鈕防換行溢位 */
+html[lang="en"] .role-pick-btn,
+.lang-en .role-pick-btn {
+  font-size: 11px;
+  padding: 5px 7px;
+  letter-spacing: 0;
+}
+
+html[lang="en"] .setup-panel-title,
+.lang-en .setup-panel-title {
+  font-size: 17px;
+  letter-spacing: 0.04em;
+}
+
+/* 英文版調查員手冊（雙頁檔案冊）防分頁換行 */
+html[lang="en"] .dossier-masthead-title,
+.lang-en .dossier-masthead-title {
+  font-size: 16.5px;
+  letter-spacing: 0.05em;
+}
+
+html[lang="en"] .dossier-tab-btn,
+.lang-en .dossier-tab-btn {
+  font-size: 11.5px;
+  padding: 6px 8px;
+  letter-spacing: 0.01em;
+}
+
+html[lang="en"] .dossier-step-label,
+.lang-en .dossier-step-label {
+  font-size: 11px;
+}
+
+/* iPad 橫向（960px–1220px）英文版進階防爆版精修 */
+@media (max-width: 1220px) and (min-width: 960px) {
+  html[lang="en"] .mockup-topbar,
+  .lang-en .mockup-topbar {
+    padding: 4px 10px;
+    gap: 6px;
+  }
+
+  html[lang="en"] .topbar-title,
+  .lang-en .topbar-title {
+    font-size: 13.5px;
+  }
+
+  html[lang="en"] .topbar-subtitle,
+  .lang-en .topbar-subtitle {
+    display: none;
+  }
+
+  html[lang="en"] .stage-plaque-name,
+  .lang-en .stage-plaque-name {
+    font-size: 10.5px;
+  }
+
+  html[lang="en"] .topbar-clue-row,
+  .lang-en .topbar-clue-row {
+    font-size: 10px;
+  }
+
+  html[lang="en"] .mockup-arena,
+  .lang-en .mockup-arena {
+    grid-template-columns: 222px minmax(0, 1fr) 210px;
+    gap: 6px;
+  }
+
+  html[lang="en"] .inv-avatar.size-rail,
+  .lang-en .inv-avatar.size-rail {
+    width: 40px;
+    height: 44px;
+  }
+
+  html[lang="en"] .rail-player-name,
+  .lang-en .rail-player-name {
+    font-size: 11px;
+  }
+
+  html[lang="en"] .rail-stat-row,
+  .lang-en .rail-stat-row {
+    font-size: 9.8px;
+    gap: 4px;
+  }
+
+  html[lang="en"] .bottom-player-dock,
+  .lang-en .bottom-player-dock {
+    grid-template-columns: minmax(218px, 1.04fr) 96px minmax(176px, 0.88fr) minmax(218px, 1.2fr);
+    gap: 7px;
+    padding: 5px 10px;
+  }
+
+  html[lang="en"] .dock-player-name,
+  .lang-en .dock-player-name {
+    font-size: 10.5px;
+  }
+
+  html[lang="en"] .dock-loc-chip,
+  .lang-en .dock-loc-chip {
+    font-size: 9px;
+    padding: 1px 4px;
+  }
+
+  html[lang="en"] .dock-action-btn,
+  .lang-en .dock-action-btn {
+    font-size: 10.5px;
+    padding: 3.5px 6px;
+    gap: 3px;
+  }
+
+  html[lang="en"] .dock-action-btn .act-sub,
+  .lang-en .dock-action-btn .act-sub {
+    font-size: 9px;
+  }
+
+  html[lang="en"] .dock-vital-row,
+  .lang-en .dock-vital-row {
+    font-size: 10.5px;
+  }
+
+  html[lang="en"] .dock-id-btn,
+  .lang-en .dock-id-btn {
+    font-size: 9px;
+    padding: 2.5px 4px;
+  }
+
+  html[lang="en"] .hand-detail-strip,
+  .lang-en .hand-detail-strip {
+    font-size: 10px;
+    min-height: 20px;
+    padding: 2px 6px;
+  }
+
+  html[lang="en"] .dossier-tab-btn,
+  .lang-en .dossier-tab-btn {
+    font-size: 10.5px;
+    padding: 5px 6px;
+  }
+}

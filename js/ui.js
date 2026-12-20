@@ -17,10 +17,12 @@ const GameUI = (() => {
   let titleFxAnimId = null;
   let titleFxResizeHandler = null;
 
+  const t = (key, params) => (typeof I18N !== 'undefined' ? I18N.t(key, params) : key);
+
   // 本機開局設定狀態（預設 3 人局：1 真人隊長 + 2 智能 AI，玩家可自由切換為全真人或任意混合）
   let setupState = {
     playerCount: 3,
-    names: ['艾倫', '克萊兒', '馬修', '蘇菲'],
+    names: typeof I18N !== 'undefined' ? I18N.getDefaultNames() : ['艾倫', '克萊兒', '馬修', '蘇菲'],
     isAI: [false, true, true, true],
     captainIndex: 0,
   };
@@ -34,6 +36,7 @@ const GameUI = (() => {
     clueContributions: {},
     secretPeek: null,
     rollCardDraft: null,
+    hoveredHandCardId: null,
   };
 
   // 獨立「調查員手冊 · 遊戲說明書」雙頁檔案冊狀態（與故事翻牌、線索索取、弱點牌展示完全分離）
@@ -63,84 +66,96 @@ const GameUI = (() => {
     roles: '<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M21 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
   };
 
-  // 設定頁卡牌圖鑑分類定義（涵蓋全部 39 張上載實卡）
+  // 設定頁卡牌圖鑑分類定義（涵蓋全部 39 張上載實卡，隨目前語系動態顯示名稱與純文字說明）
   function getCodexCategories() {
     const roleOrder = ['role_captain', 'role_investigator', 'role_chronicler', 'role_cultist', 'role_realist'];
     const allCards = Object.values(CARD_DEFS);
     return [
       {
         id: 'roles',
-        label: '人物／身分卡',
+        label: t('codex.cat.roles'),
         icon: SVG_ICONS.roles,
-        desc: '1 位公開隊長與 4 種階段二秘密抽取的身分辨認卡（各自擁有獨立勝利條件）',
+        desc: t('codex.cat.rolesDesc'),
         cards: roleOrder.map((id) => ({
           src: ROLE_DEFS[id].image,
           title: ROLE_DEFS[id].name,
           subtitle: ROLE_DEFS[id].goalSummary,
-          badge: id === 'role_captain' ? '公開隊長' : '秘密身分',
+          badge: id === 'role_captain' ? t('codex.badge.publicCap') : t('codex.badge.secretId'),
         })),
       },
       {
         id: 'locations',
-        label: '地點卡牌',
+        label: t('codex.cat.locations'),
         icon: SVG_ICONS.pin,
-        desc: '1951 年河谷小鎮 8 大探索與終局地點，各具專屬 3D6 / 4D6 檢定條件與獎懲',
+        desc: t('codex.cat.locationsDesc'),
         cards: LOCATION_ORDER.map((id) => {
           const d = LOCATION_DEFS[id];
           return {
             src: d.image,
             title: `${d.number}. ${d.name}`,
-            subtitle: d.checkLabel,
-            badge: id === 'hospital' ? '起點' : id === 'altar' ? '終局' : id === 'attic' ? '隊長禁入' : '探索',
+            subtitle: `${d.checkLabel}${d.effectDesc ? ` — ${d.effectDesc}` : ''}`,
+            badge:
+              id === 'hospital'
+                ? t('codex.badge.start')
+                : id === 'altar'
+                ? t('codex.badge.finale')
+                : id === 'attic'
+                ? t('codex.badge.forbid')
+                : t('codex.badge.explore'),
           };
         }),
       },
       {
         id: 'story',
-        label: '階段與結局卡',
+        label: t('codex.cat.story'),
         icon: SVG_ICONS.scroll,
-        desc: '三段主線劇情任務卡與兩大結局分支卡，達成條件時全體翻開推進',
+        desc: t('codex.cat.storyDesc'),
         cards: [
           ...[1, 2, 3].map((s) => ({
             src: STAGE_DEFS[s].image,
             title: STAGE_DEFS[s].name,
-            subtitle: STAGE_DEFS[s].shortObjective(3),
-            badge: `階段 ${s}`,
+            subtitle: STAGE_DEFS[s].shortObjective(setupState.playerCount || 3),
+            badge: t('codex.badge.stage', { n: s }),
           })),
           ...[1, 2].map((e) => ({
             src: ENDING_DEFS[e].image,
             title: ENDING_DEFS[e].name,
-            subtitle: e === 1 ? '成功阻止奉獻典禮的倖存結局' : '災難失控或牌庫耗盡的沉沒結局',
-            badge: `結局 ${e}`,
+            subtitle: ENDING_DEFS[e].codexDesc || '',
+            badge: t('codex.badge.ending', { n: e }),
           })),
         ],
       },
       {
         id: 'actions',
-        label: '行動／調整／幫助卡',
+        label: t('codex.cat.actions'),
         icon: SVG_ICONS.cards,
-        desc: '共同牌庫核心手牌：骰子調整卡（4 種）、生存行動卡（5 種）與多人局幫助卡（6 種）',
+        desc: t('codex.cat.actionsDesc'),
         cards: allCards
           .filter((c) => c.category !== 'weakness')
           .map((c) => ({
             src: c.image,
             title: c.name,
             subtitle: c.summary,
-            badge: `${c.category === 'dice' ? '調骰' : c.category === 'help' ? '幫助' : '生存'} ×${c.count}`,
+            badge:
+              c.category === 'dice'
+                ? t('codex.badge.dice', { n: c.count })
+                : c.category === 'help'
+                ? t('codex.badge.help', { n: c.count })
+                : t('codex.badge.self', { n: c.count }),
           })),
       },
       {
         id: 'weakness',
-        label: '弱點卡牌',
+        label: t('codex.cat.weakness'),
         icon: SVG_ICONS.skull,
-        desc: '抽到時強制立即亮出並生效，不佔手牌上限、不可棄掉規避，結算後進棄牌堆',
+        desc: t('codex.cat.weaknessDesc'),
         cards: allCards
           .filter((c) => c.category === 'weakness')
           .map((c) => ({
             src: c.image,
             title: c.name,
             subtitle: c.summary,
-            badge: `弱點 ×${c.count}`,
+            badge: t('codex.badge.weak', { n: c.count }),
           })),
       },
     ];
@@ -154,11 +169,26 @@ const GameUI = (() => {
       .replace(/"/g, '&quot;');
   }
 
-  // 全域圖片 onerror 自動重試與除錯提示（絕不顯示沉默黑框）
+  function bindLangSwitchers(container) {
+    if (!container || typeof I18N === 'undefined') return;
+    container.querySelectorAll('[data-set-locale]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        I18N.setLocale(btn.dataset.setLocale);
+      });
+    });
+  }
+
+  // 全域圖片 onerror 自動重試與除錯提示（若日後獨立語系卡圖缺檔，先自動回退原圖，絕不顯示沉默黑框）
   window.__onCardImgError = function (imgEl) {
     if (!imgEl) return;
     const origSrc = imgEl.dataset.origSrc || imgEl.getAttribute('src') || '';
     const retries = Number(imgEl.dataset.retryCount || 0);
+    if (retries === 0 && origSrc && imgEl.getAttribute('src') !== origSrc) {
+      imgEl.dataset.retryCount = '1';
+      imgEl.src = origSrc;
+      return;
+    }
     if (retries < 1) {
       imgEl.dataset.retryCount = String(retries + 1);
       const sep = origSrc.includes('?') ? '&' : '?';
@@ -168,7 +198,7 @@ const GameUI = (() => {
       return;
     }
 
-    console.error(`[1951 卡圖載入失敗] ${imgEl.alt || '未命名'} -> ${origSrc}`);
+    console.error(`[1951 Card Image Load Failed] ${imgEl.alt || 'Unnamed'} -> ${origSrc}`);
     const parent = imgEl.parentElement;
     if (!parent || parent.querySelector('.img-error-box')) return;
     imgEl.style.opacity = '0.08';
@@ -176,10 +206,10 @@ const GameUI = (() => {
     const box = document.createElement('div');
     box.className = 'img-error-box';
     box.innerHTML = `
-      <div>⚠️ 圖片載入失敗</div>
-      <div style="font-weight:600;">${esc(imgEl.alt || '卡牌')}</div>
+      <div>⚠️ Image Load Failed</div>
+      <div style="font-weight:600;">${esc(imgEl.alt || 'Card')}</div>
       <div class="img-error-path">${esc(origSrc)}</div>
-      <button type="button" class="btn-sm btn-gold">重試</button>
+      <button type="button" class="btn-sm btn-gold">Retry</button>
     `;
     box.querySelector('button').addEventListener('click', (e) => {
       e.stopPropagation();
@@ -193,7 +223,8 @@ const GameUI = (() => {
   };
 
   function cardImgHtml(src, alt) {
-    return `<img class="card-img" src="${esc(src)}" data-orig-src="${esc(src)}" alt="${esc(alt)}" loading="eager" decoding="sync" onerror="window.__onCardImgError(this)" />`;
+    const resolvedSrc = typeof I18N !== 'undefined' ? I18N.resolveCardImage(src) : src;
+    return `<img class="card-img" src="${esc(resolvedSrc)}" data-orig-src="${esc(src)}" alt="${esc(alt)}" loading="eager" decoding="sync" onerror="window.__onCardImgError(this)" />`;
   }
 
   let lastFocusedAmbienceLoc = 'hospital';
@@ -203,38 +234,38 @@ const GameUI = (() => {
 
     const titleMuteBtn = document.getElementById('btn-title-mute');
     if (titleMuteBtn) {
-      titleMuteBtn.innerHTML = audio.muted ? '🔇 靜音中' : '🔊 音效開';
+      titleMuteBtn.innerHTML = audio.muted ? t('audio.sfxOffTitle') : t('audio.sfxOnTitle');
       titleMuteBtn.classList.toggle('is-audio-off', audio.muted);
       titleMuteBtn.setAttribute('aria-pressed', audio.muted ? 'true' : 'false');
     }
     const titleBgmBtn = document.getElementById('btn-title-bgm');
     if (titleBgmBtn) {
-      titleBgmBtn.innerHTML = audio.bgmMuted ? '🎵 配樂關' : '🎵 配樂開';
+      titleBgmBtn.innerHTML = audio.bgmMuted ? t('audio.bgmOffTitle') : t('audio.bgmOnTitle');
       titleBgmBtn.classList.toggle('is-audio-off', audio.bgmMuted);
       titleBgmBtn.setAttribute('aria-pressed', audio.bgmMuted ? 'true' : 'false');
     }
     const titleAmbBtn = document.getElementById('btn-title-amb');
     if (titleAmbBtn) {
-      titleAmbBtn.innerHTML = `${SVG_ICONS.mist}<span>${audio.ambienceMuted ? '環境關' : '環境開'}</span>`;
+      titleAmbBtn.innerHTML = `${SVG_ICONS.mist}<span>${audio.ambienceMuted ? t('audio.ambOffTitle') : t('audio.ambOnTitle')}</span>`;
       titleAmbBtn.classList.toggle('is-audio-off', audio.ambienceMuted);
       titleAmbBtn.setAttribute('aria-pressed', audio.ambienceMuted ? 'true' : 'false');
     }
 
     const setupMuteBtn = document.getElementById('btn-setup-toggle-mute');
     if (setupMuteBtn) {
-      setupMuteBtn.innerHTML = audio.muted ? '<span>🔇 靜音</span>' : '<span>🔊 音效</span>';
+      setupMuteBtn.innerHTML = `<span>${audio.muted ? t('audio.sfxOffSetup') : t('audio.sfxOnSetup')}</span>`;
       setupMuteBtn.classList.toggle('is-audio-off', audio.muted);
       setupMuteBtn.setAttribute('aria-pressed', audio.muted ? 'true' : 'false');
     }
     const setupBgmBtn = document.getElementById('btn-setup-toggle-bgm');
     if (setupBgmBtn) {
-      setupBgmBtn.innerHTML = audio.bgmMuted ? '<span>🎵 關樂</span>' : '<span>🎵 配樂</span>';
+      setupBgmBtn.innerHTML = `<span>${audio.bgmMuted ? t('audio.bgmOffSetup') : t('audio.bgmOnSetup')}</span>`;
       setupBgmBtn.classList.toggle('is-audio-off', audio.bgmMuted);
       setupBgmBtn.setAttribute('aria-pressed', audio.bgmMuted ? 'true' : 'false');
     }
     const setupAmbBtn = document.getElementById('btn-setup-toggle-amb');
     if (setupAmbBtn) {
-      setupAmbBtn.innerHTML = `${SVG_ICONS.mist}<span>${audio.ambienceMuted ? '關景' : '環境'}</span>`;
+      setupAmbBtn.innerHTML = `${SVG_ICONS.mist}<span>${audio.ambienceMuted ? t('audio.ambOffSetup') : t('audio.ambOnSetup')}</span>`;
       setupAmbBtn.classList.toggle('is-audio-off', audio.ambienceMuted);
       setupAmbBtn.setAttribute('aria-pressed', audio.ambienceMuted ? 'true' : 'false');
     }
@@ -242,21 +273,21 @@ const GameUI = (() => {
     const topMuteBtn = document.getElementById('btn-toggle-mute');
     if (topMuteBtn) {
       topMuteBtn.textContent = audio.muted ? '🔇' : '🔊';
-      topMuteBtn.title = audio.muted ? '開啟全部音訊' : '總靜音（全部音軌）';
+      topMuteBtn.title = audio.muted ? t('audio.muteTipOn') : t('audio.muteTipOff');
       topMuteBtn.classList.toggle('is-audio-off', audio.muted);
       topMuteBtn.setAttribute('aria-pressed', audio.muted ? 'true' : 'false');
     }
     const topBgmBtn = document.getElementById('btn-toggle-bgm');
     if (topBgmBtn) {
       topBgmBtn.textContent = '🎵';
-      topBgmBtn.title = audio.bgmMuted ? '開啟背景配樂（BGM）' : '關閉背景配樂（BGM）';
+      topBgmBtn.title = audio.bgmMuted ? t('audio.bgmTipOn') : t('audio.bgmTipOff');
       topBgmBtn.classList.toggle('is-audio-off', audio.bgmMuted);
       topBgmBtn.setAttribute('aria-pressed', audio.bgmMuted ? 'true' : 'false');
     }
     const topAmbBtn = document.getElementById('btn-toggle-amb');
     if (topAmbBtn) {
       topAmbBtn.innerHTML = SVG_ICONS.mist;
-      topAmbBtn.title = audio.ambienceMuted ? '開啟場景環境底噪（Ambience）' : '關閉場景環境底噪（Ambience）';
+      topAmbBtn.title = audio.ambienceMuted ? t('audio.ambTipOn') : t('audio.ambTipOff');
       topAmbBtn.classList.toggle('is-audio-off', audio.ambienceMuted);
       topAmbBtn.setAttribute('aria-pressed', audio.ambienceMuted ? 'true' : 'false');
     }
@@ -460,10 +491,10 @@ const GameUI = (() => {
     const el = document.getElementById('title-preload-status');
     if (!el) return;
     if (preloadStatus.done) {
-      el.textContent = `✦ 全部 ${preloadStatus.total} 張高清卡圖已預載就緒`;
+      el.textContent = t('game.preloadDone', { total: preloadStatus.total });
       el.classList.add('is-done');
     } else if (preloadStatus.total > 0) {
-      el.textContent = `正在預載卡圖至記憶體 ${preloadStatus.loaded} / ${preloadStatus.total}…`;
+      el.textContent = t('game.preloadLoading', { loaded: preloadStatus.loaded, total: preloadStatus.total });
     }
   }
 
@@ -610,15 +641,16 @@ const GameUI = (() => {
 
     appEl.innerHTML = `
       <main class="title-screen screen-enter" id="title-screen">
-        <div class="title-audio-bar" aria-label="音訊設定">
+        <div class="title-audio-bar" aria-label="${esc(t('audio.aria'))}">
+          ${typeof I18N !== 'undefined' ? I18N.renderSwitcherHtml('title') : ''}
           <button type="button" class="title-audio-btn ${audio.bgmMuted ? 'is-audio-off' : ''}" id="btn-title-bgm" aria-pressed="${audio.bgmMuted ? 'true' : 'false'}">
-            ${audio.bgmMuted ? '🎵 配樂關' : '🎵 配樂開'}
+            ${audio.bgmMuted ? t('audio.bgmOffTitle') : t('audio.bgmOnTitle')}
           </button>
           <button type="button" class="title-audio-btn ${audio.ambienceMuted ? 'is-audio-off' : ''}" id="btn-title-amb" aria-pressed="${audio.ambienceMuted ? 'true' : 'false'}">
-            ${SVG_ICONS.mist}<span>${audio.ambienceMuted ? '環境關' : '環境開'}</span>
+            ${SVG_ICONS.mist}<span>${audio.ambienceMuted ? t('audio.ambOffTitle') : t('audio.ambOnTitle')}</span>
           </button>
           <button type="button" class="title-audio-btn ${audio.muted ? 'is-audio-off' : ''}" id="btn-title-mute" aria-pressed="${audio.muted ? 'true' : 'false'}">
-            ${audio.muted ? '🔇 靜音中' : '🔊 音效開'}
+            ${audio.muted ? t('audio.sfxOffTitle') : t('audio.sfxOnTitle')}
           </button>
         </div>
 
@@ -627,7 +659,7 @@ const GameUI = (() => {
             class="title-bg-img"
             src="${esc(SCENE_IMAGES.titleVillage)}"
             data-orig-src="${esc(SCENE_IMAGES.titleVillage)}"
-            alt="1951 年荒廢的法國村落廣場"
+            alt="${esc(t('game.title'))}"
             onerror="window.__onCardImgError(this)"
           />
         </div>
@@ -637,25 +669,25 @@ const GameUI = (() => {
         <div class="title-vignette"></div>
 
         <header class="title-header-block">
-          <div class="title-dateline">1951 年 8 月 16 日 • PONT-SAINT-ESPRIT</div>
-          <h1 class="title-main-heading">1951：被詛咒的麵包</h1>
-          <div class="title-en-sub">1951: The Cursed Bread</div>
+          <div class="title-dateline">${esc(t('game.dateline'))}</div>
+          <h1 class="title-main-heading">${esc(t('game.title'))}</h1>
+          <div class="title-en-sub">${esc(t('game.titleEnSub'))}</div>
           <p class="title-tagline">
-            法國河谷小鎮麥角異變 × 克蘇魯暗黑調查桌遊<br />
-            在狂亂與猜忌吞噬整座村莊之前，找出真相並阻止祭壇典禮
+            ${esc(t('game.taglineLine1'))}<br />
+            ${esc(t('game.taglineLine2'))}
           </p>
         </header>
 
         <div class="title-cta-block">
           <button type="button" class="btn-title-start" id="btn-enter-setup">
-            調查開始
+            ${esc(t('game.ctaStart'))}
           </button>
-          <div class="title-footnote">支援 1～4 人單機輪流（Hotseat）與真人／智能 AI 混合對戰</div>
+          <div class="title-footnote">${esc(t('game.footnote'))}</div>
           <div class="title-preload-pill ${preloadStatus.done ? 'is-done' : ''}" id="title-preload-status">
             ${
               preloadStatus.done
-                ? `✦ 全部 ${preloadStatus.total} 張高清卡圖已預載就緒`
-                : `正在預載卡圖至記憶體 ${preloadStatus.loaded} / ${preloadStatus.total || 41}…`
+                ? esc(t('game.preloadDone', { total: preloadStatus.total }))
+                : esc(t('game.preloadLoading', { loaded: preloadStatus.loaded, total: preloadStatus.total || 41 }))
             }
           </div>
         </div>
@@ -664,6 +696,7 @@ const GameUI = (() => {
 
     startTitleFx();
     updatePreloadBadge();
+    bindLangSwitchers(appEl);
 
     const titleMuteBtn = document.getElementById('btn-title-mute');
     if (titleMuteBtn) {
@@ -705,14 +738,14 @@ const GameUI = (() => {
 
     modalRoot.innerHTML = `
       <div class="modal-backdrop codex-backdrop" id="codex-backdrop">
-        <div class="modal-box codex-modal" role="dialog" aria-modal="true" aria-label="卡牌分類圖鑑">
+        <div class="modal-box codex-modal" role="dialog" aria-modal="true" aria-label="${esc(t('codex.kicker'))}">
           <div class="modal-header codex-header">
             <div class="codex-title-group">
-              <span class="codex-kicker">CARD ARCHIVE • 1951 實卡圖鑑</span>
-              <h2 class="modal-title">${activeCat.icon} ${esc(activeCat.label)}（${activeCat.cards.length} 張）</h2>
+              <span class="codex-kicker">${esc(t('codex.kicker'))}</span>
+              <h2 class="modal-title">${activeCat.icon} ${esc(t('codex.titleCount', { label: activeCat.label, count: activeCat.cards.length }))}</h2>
             </div>
-            <button type="button" class="btn-ghost codex-close-btn" id="btn-close-codex" aria-label="關閉圖鑑">
-              ✕ 關閉
+            <button type="button" class="btn-ghost codex-close-btn" id="btn-close-codex" aria-label="${esc(t('codex.closeBtn'))}">
+              ${esc(t('codex.close'))}
             </button>
           </div>
 
@@ -736,13 +769,13 @@ const GameUI = (() => {
               .join('')}
           </div>
 
-          <div class="codex-desc">${esc(activeCat.desc)}（點擊任意卡面可放大並左右翻閱高清原圖）</div>
+          <div class="codex-desc">${esc(activeCat.desc)}${esc(t('codex.zoomHint'))}</div>
 
           <div class="codex-grid">
             ${activeCat.cards
               .map(
                 (card, idx) => `
-              <article class="codex-card-item" data-codex-card-idx="${idx}" title="點擊放大檢視【${esc(card.title)}】">
+              <article class="codex-card-item" data-codex-card-idx="${idx}" title="${esc(card.title)}">
                 <div class="card-frame">
                   ${cardImgHtml(card.src, card.title)}
                   ${card.badge ? `<span class="codex-card-badge">${esc(card.badge)}</span>` : ''}
@@ -755,7 +788,7 @@ const GameUI = (() => {
           </div>
 
           <div class="modal-footer">
-            <button type="button" class="btn-gold" id="btn-close-codex-foot">關閉圖鑑</button>
+            <button type="button" class="btn-gold" id="btn-close-codex-foot">${esc(t('codex.closeBtn'))}</button>
           </div>
         </div>
       </div>
@@ -831,52 +864,50 @@ const GameUI = (() => {
               maxlength="14"
               value="${esc(setupState.names[i])}"
               data-player-name-idx="${i}"
-              placeholder="玩家 ${i + 1}"
-              aria-label="玩家 ${i + 1} 名稱"
+              placeholder="${esc(t('setup.playerPlaceholder', { n: i + 1 }))}"
+              aria-label="${esc(t('setup.playerPlaceholder', { n: i + 1 }))}"
             />
           </div>
 
-          <div class="seat-toggle-group mode-group" role="group" aria-label="玩家 ${i + 1} 真人或 AI 切換">
+          <div class="seat-toggle-group mode-group" role="group">
             <button
               type="button"
               class="seat-pill-btn ${!isAI ? 'is-active-human' : ''}"
               data-set-ai-idx="${i}"
               data-set-ai-val="0"
-            >${humanIconSvg}<span>真人</span></button>
+            >${humanIconSvg}<span>${esc(t('setup.human'))}</span></button>
             <button
               type="button"
               class="seat-pill-btn ${isAI ? 'is-active-ai' : ''}"
               data-set-ai-idx="${i}"
               data-set-ai-val="1"
-              ${n === 1 ? 'disabled title="1 人局固定為真人調查員"' : ''}
-            >${aiIconSvg}<span>AI</span></button>
+              ${n === 1 ? `disabled title="${esc(t('setup.soloHumanTip'))}"` : ''}
+            >${aiIconSvg}<span>${esc(t('setup.ai'))}</span></button>
           </div>
 
-          <div class="seat-toggle-group role-group" role="group" aria-label="玩家 ${i + 1} 角色定位切換">
+          <div class="seat-toggle-group role-group" role="group">
             <button
               type="button"
               class="seat-pill-btn ${isCap ? 'is-active-cap' : ''}"
               data-set-cap-idx="${i}"
-              title="隊長：8 HP、同地承傷與治療、多人局禁入聖堂樓閣（全隊固定 1 名）"
-            >${crownIconSvg}<span>隊長 (8HP)</span></button>
+              title="${esc(t('setup.captainTip'))}"
+            >${crownIconSvg}<span>${esc(t('setup.captainBtn'))}</span></button>
             <button
               type="button"
               class="seat-pill-btn ${!isCap ? 'is-active-member' : ''}"
               data-set-member-idx="${i}"
-              ${isCap ? 'disabled title="全隊至少且只能有 1 名隊長；請點選其他座位的「隊長」以轉移"' : ''}
-            ><span>其他調查員 (6HP)</span></button>
+              ${isCap ? `disabled title="${esc(t('setup.memberDisabledTip'))}"` : ''}
+            ><span>${esc(t('setup.memberBtn'))}</span></button>
           </div>
         </div>
       `;
     }
 
-    const capName = setupState.names[setupState.captainIndex] || `玩家 ${setupState.captainIndex + 1}`;
+    const capName = setupState.names[setupState.captainIndex] || t('setup.playerPlaceholder', { n: setupState.captainIndex + 1 });
     const mixText =
       n === 1
-        ? `1 真人（隊長：${capName}，8 HP） ｜ 共同牌庫 37 張（無幫助卡） ｜ 第 1 次抽乾觸發結局 2`
-        : `${humanCount} 真人 + ${aiCount} AI  |  隊長：${capName}（8 HP，禁入聖堂樓閣） |  共同牌庫 49 張  |  第 ${
-            n <= 2 ? '1' : '2'
-          } 次抽乾觸發結局 2`;
+        ? t('setup.mixSolo', { capName })
+        : t('setup.mixMulti', { humanCount, aiCount, capName, exhaust: n <= 2 ? '1' : '2' });
 
     appEl.innerHTML = `
       <main class="setup-screen setup-v2 screen-enter" id="setup-screen">
@@ -885,41 +916,40 @@ const GameUI = (() => {
         </div>
 
         <div class="setup-v2-shell">
-          <!-- 頂部抬頭列：左標題＋巴洛克卷草｜右「遊戲說明書」與「返回封面」 -->
           <header class="setup-masthead">
             <div class="setup-brand-block">
               <div class="setup-v2-kicker">1951 • PONT-SAINT-ESPRIT</div>
               <div class="setup-v2-title-row">
-                <h1 class="setup-v2-title">1951：被詛咒的麵包</h1>
+                <h1 class="setup-v2-title">${esc(t('game.title'))}</h1>
                 <svg class="title-flourish-svg" viewBox="0 0 66 44" fill="none" aria-hidden="true">
                   <path d="M2 22h22c8 0 13-7 10-13-2.5-5-9.5-3-9 2.5.4 4.5 5 6.5 10 4.5 6-2.5 11-1 15 6-4 7-9 8.5-15 6-5-2-9.6 0-10 4.5-.5 5.5 6.5 7.5 9 2.5 3-6-2-13-10-13" stroke="#c59b5f" stroke-width="1.6" stroke-linecap="round"/>
                   <circle cx="57" cy="22" r="2.6" fill="#e6c483"/>
                 </svg>
               </div>
               <div class="setup-v2-underline" aria-hidden="true"></div>
-              <p class="setup-v2-subtitle">五位身懷隱秘的調查員即將踏入河谷小鎮。</p>
+              <p class="setup-v2-subtitle">${esc(t('setup.subtitle'))}</p>
             </div>
 
             <div class="setup-top-actions">
-              <button type="button" class="ornate-top-btn ${SoundFX.isBgmMuted() ? 'is-audio-off' : ''}" id="btn-setup-toggle-bgm" title="切換背景配樂（BGM）" aria-pressed="${SoundFX.isBgmMuted() ? 'true' : 'false'}">
-                <span>${SoundFX.isBgmMuted() ? '🎵 關樂' : '🎵 配樂'}</span>
+              ${typeof I18N !== 'undefined' ? I18N.renderSwitcherHtml('setup') : ''}
+              <button type="button" class="ornate-top-btn ${SoundFX.isBgmMuted() ? 'is-audio-off' : ''}" id="btn-setup-toggle-bgm" title="${esc(SoundFX.isBgmMuted() ? t('audio.bgmTipOn') : t('audio.bgmTipOff'))}" aria-pressed="${SoundFX.isBgmMuted() ? 'true' : 'false'}">
+                <span>${SoundFX.isBgmMuted() ? t('audio.bgmOffSetup') : t('audio.bgmOnSetup')}</span>
               </button>
-              <button type="button" class="ornate-top-btn ${SoundFX.isAmbienceMuted() ? 'is-audio-off' : ''}" id="btn-setup-toggle-amb" title="切換場景環境底噪（Ambience）" aria-pressed="${SoundFX.isAmbienceMuted() ? 'true' : 'false'}">
-                ${SVG_ICONS.mist}<span>${SoundFX.isAmbienceMuted() ? '關景' : '環境'}</span>
+              <button type="button" class="ornate-top-btn ${SoundFX.isAmbienceMuted() ? 'is-audio-off' : ''}" id="btn-setup-toggle-amb" title="${esc(SoundFX.isAmbienceMuted() ? t('audio.ambTipOn') : t('audio.ambTipOff'))}" aria-pressed="${SoundFX.isAmbienceMuted() ? 'true' : 'false'}">
+                ${SVG_ICONS.mist}<span>${SoundFX.isAmbienceMuted() ? t('audio.ambOffSetup') : t('audio.ambOnSetup')}</span>
               </button>
-              <button type="button" class="ornate-top-btn ${SoundFX.isMuted() ? 'is-audio-off' : ''}" id="btn-setup-toggle-mute" title="靜音切換（全部音效與配樂）" aria-pressed="${SoundFX.isMuted() ? 'true' : 'false'}">
-                <span>${SoundFX.isMuted() ? '🔇 靜音' : '🔊 音效'}</span>
+              <button type="button" class="ornate-top-btn ${SoundFX.isMuted() ? 'is-audio-off' : ''}" id="btn-setup-toggle-mute" title="${esc(SoundFX.isMuted() ? t('audio.muteTipOn') : t('audio.muteTipOff'))}" aria-pressed="${SoundFX.isMuted() ? 'true' : 'false'}">
+                <span>${SoundFX.isMuted() ? t('audio.sfxOffSetup') : t('audio.sfxOnSetup')}</span>
               </button>
               <button type="button" class="ornate-top-btn" id="btn-setup-open-manual">
-                ${SVG_ICONS.book}<span>遊戲說明書</span>
+                ${SVG_ICONS.book}<span>${esc(t('setup.manualBtn'))}</span>
               </button>
               <button type="button" class="ornate-top-btn" id="btn-back-title">
-                <span>← 返回封面</span>
+                <span>${esc(t('setup.backTitle'))}</span>
               </button>
             </div>
           </header>
 
-          <!-- 主體左右雙欄：左五位調查員主視覺框＋羊皮紙綬帶｜右對戰與角色設定面板 -->
           <div class="setup-two-col">
             <section class="setup-artwork-col">
               <div class="ornate-frame setup-artwork-frame">
@@ -928,24 +958,23 @@ const GameUI = (() => {
                 <span class="orn-corner bl">${cornerFiligreeSvg}</span>
                 <span class="orn-corner br">${cornerFiligreeSvg}</span>
 
-                <div class="setup-artwork-inner" id="btn-artwork-codex" title="點擊瀏覽 5 張角色原卡與全套 39 張卡牌圖鑑">
+                <div class="setup-artwork-inner" id="btn-artwork-codex" title="${esc(t('setup.codexArtworkTip'))}">
                   <img
                     class="setup-artwork-img"
                     src="${esc(SCENE_IMAGES.setupInvestigators)}"
-                    alt="五位調查員：隊長・清醒的調查員・偏執的記錄者・古神的狂信徒・冷酷的現實主義者"
+                    alt="${esc(t('setup.ribbonText'))}"
                     loading="eager"
                     decoding="sync"
                   />
                   <div class="setup-artwork-vignette" aria-hidden="true"></div>
                   <button type="button" class="artwork-codex-chip" id="btn-setup-open-codex">
-                    ${SVG_ICONS.cards} 瀏覽 39 張原卡圖鑑
+                    ${SVG_ICONS.cards} ${esc(t('setup.codexChip'))}
                   </button>
                 </div>
 
-                <!-- 底部做舊羊皮紙綬帶（對齊設計圖） -->
                 <div class="setup-ribbon-banner">
                   <span class="ribbon-tail left" aria-hidden="true"></span>
-                  <span class="ribbon-text">五位調查員：隊長・清醒的調查員・偏執的記錄者・古神的狂信徒・冷酷的現實主義者</span>
+                  <span class="ribbon-text">${esc(t('setup.ribbonText'))}</span>
                   <span class="ribbon-tail right" aria-hidden="true"></span>
                 </div>
               </div>
@@ -958,18 +987,18 @@ const GameUI = (() => {
               <span class="orn-corner br">${cornerFiligreeSvg}</span>
 
               <div class="setup-panel-head-bar">
-                <h2>對戰與角色設定</h2>
+                <h2>${esc(t('setup.panelTitle'))}</h2>
               </div>
 
               <div class="setup-panel-body">
                 <div class="setup-group-block">
-                  <div class="setup-v2-label">1. 調查員人數</div>
+                  <div class="setup-v2-label">${esc(t('setup.stepCount'))}</div>
                   <div class="count-picker-v2">
                     ${[1, 2, 3, 4]
                       .map(
                         (num) => `
                       <button type="button" class="count-btn-v2 ${n === num ? 'active' : ''}" data-set-count="${num}">
-                        ${num} 人局
+                        ${esc(t('setup.countUnit', { n: num }))}
                       </button>
                     `
                       )
@@ -978,7 +1007,7 @@ const GameUI = (() => {
                 </div>
 
                 <div class="setup-group-block seats-block">
-                  <div class="setup-v2-label">2. 席次設定（真人／AI 與唯一隊長）</div>
+                  <div class="setup-v2-label">${esc(t('setup.stepSeats'))}</div>
                   <div class="seat-rows-stack">${rowsHtml}</div>
                 </div>
 
@@ -986,14 +1015,14 @@ const GameUI = (() => {
                   ${esc(mixText)}
                   ${
                     n > 1 && humanCount === 0
-                      ? '<div class="setup-all-ai-tip">提示：目前為全 AI 觀戰局，可隨時將任一座位切回【真人】。</div>'
+                      ? `<div class="setup-all-ai-tip">${esc(t('setup.allAiTip'))}</div>`
                       : ''
                   }
                 </div>
 
                 <button type="button" class="btn-lantern-cta" id="btn-start-game">
                   <span class="cta-lantern" aria-hidden="true">${MINI_LANTERN_SVG}</span>
-                  <span class="cta-text">點亮提燈・正式開始遊戲</span>
+                  <span class="cta-text">${esc(t('setup.ctaIgnite'))}</span>
                   <span class="cta-lantern" aria-hidden="true">${MINI_LANTERN_SVG}</span>
                 </button>
               </div>
@@ -1003,7 +1032,8 @@ const GameUI = (() => {
       </main>
     `;
 
-    // 綁定設定事件
+    bindLangSwitchers(appEl);
+
     const setupMuteBtn = document.getElementById('btn-setup-toggle-mute');
     if (setupMuteBtn) {
       setupMuteBtn.addEventListener('click', () => SoundFX.toggleMute());
@@ -1191,6 +1221,11 @@ const GameUI = (() => {
       SoundFX.playWeaknessObserver();
     }
 
+    const def = payload.cardId && CARD_DEFS[payload.cardId] ? CARD_DEFS[payload.cardId] : null;
+    const cardName = def ? def.name : payload.cardName;
+    const cardSummary = def ? def.summary : payload.summary;
+    const srcText = typeof I18N !== 'undefined' ? I18N.translatePhrase(payload.source || '抽牌') : payload.source || '抽牌';
+
     const cardEl = document.createElement('div');
     cardEl.className = 'weakness-observer-card';
     cardEl.setAttribute('role', 'status');
@@ -1198,22 +1233,18 @@ const GameUI = (() => {
     cardEl.dataset.weaknessObserverId = String(payload.id || '');
     cardEl.innerHTML = `
       <div class="card-frame weakness-obs-thumb">
-        ${cardImgHtml(payload.cardImage, payload.cardName)}
+        ${cardImgHtml(payload.cardImage, cardName)}
       </div>
       <div class="weakness-obs-body">
         <div class="weakness-obs-top">
-          <span class="weakness-obs-kicker">⚠️ 弱點牌展示通知</span>
-          <span class="weakness-obs-src">${esc(payload.source || '抽牌')}</span>
+          <span class="weakness-obs-kicker">${esc(t('weak.obsKicker'))}</span>
+          <span class="weakness-obs-src">${esc(srcText)}</span>
         </div>
         <div class="weakness-obs-title">
-          ${payload.drawerIsAI ? '🤖 ' : ''}<strong>${esc(payload.drawerName)}</strong> 抽到了【${esc(payload.cardName)}】
+          ${payload.drawerIsAI ? '🤖 ' : ''}${t('weak.obsDrew', { name: esc(payload.drawerName), card: esc(cardName) })}
         </div>
         <div class="weakness-obs-desc">
-          ${
-            payload.shielded
-              ? '🛡️ 已由【破除幻覺】護盾抵銷本次弱點效果！'
-              : esc(payload.summary || '立即生效並置入棄牌堆。')
-          }
+          ${payload.shielded ? esc(t('weak.obsShielded')) : esc(cardSummary || t('weak.obsDefault'))}
         </div>
       </div>
       <div class="weakness-obs-progress" aria-hidden="true"></div>
@@ -1244,7 +1275,6 @@ const GameUI = (() => {
       return;
     }
 
-    // 階段翻牌或交接進行中先暫緩顯示，待前置彈窗關閉後無縫浮現，避免疊層衝突
     if (state.pendingModals.length > 0) {
       weaknessRevealState.activeId = null;
       weaknessRevealRoot.innerHTML = '';
@@ -1254,7 +1284,6 @@ const GameUI = (() => {
 
     const reveal = state.weaknessReveal;
 
-    // 非抽牌者（例如雙開／遠端其他玩家視角）：絕不顯示阻塞彈窗與確認按鈕！
     if (!isLocalDrawerForWeakness(reveal)) {
       weaknessRevealState.activeId = null;
       weaknessRevealRoot.innerHTML = '';
@@ -1264,13 +1293,20 @@ const GameUI = (() => {
 
     SoundFX.setDucking('weakness', true);
 
-    if (weaknessRevealState.activeId === reveal.id && weaknessRevealRoot.innerHTML !== '') {
+    const activeLocale = typeof I18N !== 'undefined' ? I18N.getLocale() : 'zh-Hant';
+    if (
+      weaknessRevealState.activeId === reveal.id &&
+      weaknessRevealState.activeLocale === activeLocale &&
+      weaknessRevealRoot.innerHTML !== ''
+    ) {
       return;
     }
     weaknessRevealState.activeId = reveal.id;
+    weaknessRevealState.activeLocale = activeLocale;
 
     const def = CARD_DEFS[reveal.card.cardId];
     const drawer = GameEngine.getPlayer(reveal.drawerId);
+    const srcText = typeof I18N !== 'undefined' ? I18N.translatePhrase(reveal.source || '抽牌') : reveal.source || '抽牌';
     const shielded = Boolean(
       drawer && drawer.weaknessShield && ['weak_burn', 'weak_vision', 'weak_lockdown'].includes(reveal.card.cardId)
     );
@@ -1282,17 +1318,17 @@ const GameUI = (() => {
 
     weaknessRevealRoot.innerHTML = `
       <div class="modal-backdrop ritual-backdrop crimson-ritual weakness-reveal-backdrop" id="weakness-reveal-backdrop">
-        <div class="modal-box weakness-modal ritual-modal-enter" role="dialog" aria-modal="true" aria-label="弱點牌觸發確認">
-          <div class="ritual-banner crimson">⚠️ 弱點牌觸發 • CURSED WEAKNESS</div>
+        <div class="modal-box weakness-modal ritual-modal-enter" role="dialog" aria-modal="true" aria-label="${esc(t('weak.modalBanner'))}">
+          <div class="ritual-banner crimson">${esc(t('weak.modalBanner'))}</div>
           <div class="modal-header">
             <h2 class="modal-title crimson">${esc(def.name)}</h2>
             <div class="weakness-meta-chips">
-              <span class="stat-chip danger">抽牌者：${esc(drawer.name)}</span>
-              <span class="stat-chip">來源：${esc(reveal.source || '抽牌')}</span>
+              <span class="stat-chip danger">${esc(t('weak.drawer', { name: drawer.name }))}</span>
+              <span class="stat-chip">${esc(t('weak.source', { source: srcText }))}</span>
             </div>
           </div>
           <div class="modal-card-showcase" style="grid-template-columns:210px 1fr;">
-            <div class="card-frame weakness-card-glow" data-zoom-src="${esc(def.image)}" data-zoom-title="${esc(def.name)}" id="weak-modal-img" title="點擊放大檢視完整卡面">
+            <div class="card-frame weakness-card-glow" data-zoom-src="${esc(def.image)}" data-zoom-title="${esc(def.name)}" id="weak-modal-img" title="${esc(def.name)}">
               ${cardImgHtml(def.image, def.name)}
             </div>
             <div style="display:flex;flex-direction:column;gap:10px;">
@@ -1300,19 +1336,19 @@ const GameUI = (() => {
                 ${esc(def.summary)}
               </div>
               <div style="font-size:12px;color:var(--parchment-dim);">
-                抽到強制立即生效・不佔手牌上限與出牌額度・結算後進棄牌堆。
+                ${esc(t('weak.ruleNote'))}
               </div>
               ${
                 shielded
                   ? `<div class="setup-meta-note" style="border-left-color:var(--sage);color:#cce0d1;">
-                      🛡️ 「${esc(drawer.name)}」身上有【破除幻覺】護盾，確認後將自動抵銷此弱點效果！
+                      ${esc(t('weak.shieldNote', { name: drawer.name }))}
                     </div>`
                   : ''
               }
             </div>
           </div>
           <div class="modal-footer">
-            <button type="button" class="btn-crimson" id="btn-confirm-weakness" style="padding:10px 28px;font-size:14.5px;">確認</button>
+            <button type="button" class="btn-crimson" id="btn-confirm-weakness" style="padding:10px 28px;font-size:14.5px;">${esc(t('weak.confirm'))}</button>
           </div>
         </div>
       </div>
@@ -1325,7 +1361,6 @@ const GameUI = (() => {
     if (confirmBtn) {
       confirmBtn.addEventListener('click', () => {
         SoundFX.playSoftClick();
-        // 先立即清空獨立遮罩與 pointer-events，再交由引擎結算，徹底杜絕黑屏或停滯
         clearWeaknessUI();
         GameEngine.confirmWeaknessReveal();
       });
@@ -1448,7 +1483,7 @@ const GameUI = (() => {
     pill.className = 'clue-gathered-pill';
     pill.innerHTML = `
       <span class="clue-gathered-ico">${SVG_ICONS.clue}</span>
-      <span><strong>任務線索已籌集</strong>（已獻上 ${count} 個線索）</span>
+      <span>${t('clue.gatheredBanner', { count })}</span>
     `;
     fxRoot.appendChild(pill);
     setTimeout(() => pill.classList.add('is-fading'), 2200);
@@ -1472,13 +1507,9 @@ const GameUI = (() => {
 
   // 1951 法國暗黑調查員單色剪影 SVG（當 UI_ASSET_IMAGES.avatars 未設定自訂圖檔時自動呈現）
   const NOIR_AVATAR_SVGS = [
-    // 隊長／提燈偵探禮帽剪影
     '<svg viewBox="0 0 64 64" class="avatar-svg" aria-hidden="true"><path d="M12 58c2-11 10-16 20-16s18 5 20 16H12z" fill="currentColor" opacity="0.9"/><circle cx="32" cy="27" r="10.5" fill="currentColor"/><path d="M15 22c4-1 30-1 34 0-3-2-6-3-7-8-2-4-18-4-20 0-1 5-4 6-7 8z" fill="#14181c" stroke="currentColor" stroke-width="1.6"/><path d="M22 44l10 8 10-8" fill="none" stroke="#14181c" stroke-width="2.4"/></svg>',
-    // 貝雷帽記者剪影
     '<svg viewBox="0 0 64 64" class="avatar-svg" aria-hidden="true"><path d="M13 58c2-11 9-16 19-16s17 5 19 16H13z" fill="currentColor" opacity="0.9"/><circle cx="32" cy="29" r="10" fill="currentColor"/><path d="M18 22c2-9 18-12 28-5-4 4-11 6-28 5z" fill="#14181c" stroke="currentColor" stroke-width="1.6"/><circle cx="33" cy="12" r="1.8" fill="currentColor"/></svg>',
-    // 高領醫師／學者剪影
     '<svg viewBox="0 0 64 64" class="avatar-svg" aria-hidden="true"><path d="M12 58c3-12 10-17 20-17s17 5 20 17H12z" fill="currentColor" opacity="0.9"/><circle cx="32" cy="27" r="10" fill="currentColor"/><path d="M22 25h20M26 27a3 3 0 1 0 6 0 3 3 0 1 0-6 0zm6 0a3 3 0 1 0 6 0 3 3 0 1 0-6 0z" fill="none" stroke="#14181c" stroke-width="1.6"/><path d="M26 42l6 9 6-9" fill="none" stroke="#14181c" stroke-width="2"/></svg>',
-    // 斗篷抄寫員／旅人剪影
     '<svg viewBox="0 0 64 64" class="avatar-svg" aria-hidden="true"><path d="M10 58c2-15 8-22 22-22s20 7 22 22H10z" fill="currentColor" opacity="0.9"/><path d="M20 35c-1-12 4-22 12-22s13 10 12 22c-3-3-7-4-12-4s-9 1-12 4z" fill="#14181c" stroke="currentColor" stroke-width="1.6"/><circle cx="32" cy="27" r="7.5" fill="currentColor"/></svg>',
   ];
 
@@ -1512,7 +1543,7 @@ const GameUI = (() => {
           decoding="sync"
           onerror="window.__onCardImgError(this)"
         />
-        ${player.isCaptain ? '<span class="avatar-crown" title="隊長（8 HP・同地承傷與治療）">👑</span>' : ''}
+        ${player.isCaptain ? `<span class="avatar-crown" title="${esc(t('setup.captainTip'))}">👑</span>` : ''}
       </div>
     `;
   }
@@ -1522,7 +1553,7 @@ const GameUI = (() => {
     const el = document.createElement('div');
     el.className = 'turn-banner-overlay';
     el.innerHTML = `
-      <div class="turn-banner-text">✦ 輪到你的回合 ✦</div>
+      <div class="turn-banner-text">${esc(t('rail.turnBanner'))}</div>
       <div class="turn-banner-sub">${isCaptain ? '👑 ' : ''}${esc(playerName)}</div>
     `;
     turnBannerRoot.appendChild(el);
@@ -1533,8 +1564,14 @@ const GameUI = (() => {
 
   function pushActionToast(text, tone = 'info') {
     if (currentScreen !== 'game') return;
-    // 略過開局初始化純敘述行與回合分隔線，避免與中央回合橫幅重疊
-    if (text.startsWith('調查開始！') || text.startsWith('── 第 ')) return;
+    if (
+      text.startsWith('調查開始！') ||
+      text.startsWith('调查开始！') ||
+      text.startsWith('Investigation begins!') ||
+      text.startsWith('── ')
+    ) {
+      return;
+    }
 
     const pill = document.createElement('div');
     pill.className = `action-toast-pill ${tone}`;
@@ -1588,7 +1625,7 @@ const GameUI = (() => {
   function renderPipDieHtml(val, idx) {
     const tilts = [-11, 8, -5, 10];
     const rot = tilts[idx % tilts.length];
-    return `<div class="tray-die pip-die" data-tray-die="${idx}" data-die-val="${val}" style="--die-rot:${rot}deg;" aria-label="${val} 點">${renderDiePipsInner(val)}</div>`;
+    return `<div class="tray-die pip-die" data-tray-die="${idx}" data-die-val="${val}" style="--die-rot:${rot}deg;" aria-label="${val}">${renderDiePipsInner(val)}</div>`;
   }
 
   // 精巧油燈 SVG（用於版圖右上與底部「輪到你的回合」橫幅兩側）
@@ -1688,11 +1725,11 @@ const GameUI = (() => {
 
         return `
           <div class="rail-player-wrap ${isAct ? 'is-active' : ''}">
-            <article class="rail-player-card ${isAct ? 'is-active' : ''} ${p.dead ? 'is-dead' : ''}" data-rail-player="${p.id}" title="${esc(p.name)}｜${p.isCaptain ? '隊長' : '調查員'}｜位於 ${esc(LOCATION_DEFS[p.location].name)}｜線索 ${p.clues}｜手牌 ${p.hand.length}/${pHandLimit}">
+            <article class="rail-player-card ${isAct ? 'is-active' : ''} ${p.dead ? 'is-dead' : ''}" data-rail-player="${p.id}" title="${esc(p.name)} | ${esc(p.isCaptain ? t('rail.roleCaptain') : t('rail.roleInvestigator'))} | ${esc(LOCATION_DEFS[p.location].name)} | ${p.clues} | ${p.hand.length}/${pHandLimit}">
               ${renderAvatarHtml(p, 'rail')}
               <div class="rail-card-body">
                 <div class="rail-name-line">
-                  <span class="rail-player-name">${esc(p.name)}${p.isCaptain ? ' <small class="cap-paren">(隊長)</small>' : ''}</span>
+                  <span class="rail-player-name">${esc(p.name)}${p.isCaptain ? ` <small class="cap-paren">${esc(t('rail.captainTag'))}</small>` : ''}</span>
                   ${p.isAI ? '<span class="rail-ai-chip">AI</span>' : ''}
                 </div>
                 <div class="rail-stat-row row-primary">
@@ -1700,21 +1737,21 @@ const GameUI = (() => {
                   <span class="rail-ap-text">AP <strong>${isAct ? `${apShown}/${apBase}` : apShown}</strong></span>
                 </div>
                 <div class="rail-stat-row row-secondary">
-                  <span class="rail-clue-chip" title="持有線索">${SVG_ICONS.clue} <strong>${p.clues}</strong></span>
-                  <span class="rail-hand-chip" title="手牌張數">手牌 <strong>${p.hand.length}/${pHandLimit}</strong></span>
-                  <span class="rail-loc-chip" title="目前地點">${SVG_ICONS.pin} ${esc(locShort)}</span>
+                  <span class="rail-clue-chip">${SVG_ICONS.clue} <strong>${p.clues}</strong></span>
+                  <span class="rail-hand-chip">${esc(t('rail.hand'))} <strong>${p.hand.length}/${pHandLimit}</strong></span>
+                  <span class="rail-loc-chip">${SVG_ICONS.pin} ${esc(locShort)}</span>
                 </div>
               </div>
             </article>
             ${
               p.dead
-                ? '<div class="rail-hanging-tab dead">✕ 已陣亡</div>'
+                ? `<div class="rail-hanging-tab dead">${esc(t('rail.dead'))}</div>`
                 : p.escaped
-                ? '<div class="rail-hanging-tab escaped">✦ 已逃離</div>'
+                ? `<div class="rail-hanging-tab escaped">${esc(t('rail.escaped'))}</div>`
                 : isAct
                 ? p.isAI
-                  ? `<div class="rail-hanging-tab active is-ai"><span>🤖 行動中</span><button type="button" class="rail-ff-btn" id="btn-ai-fast-forward-board">⏩ 快轉</button></div>`
-                  : `<div class="rail-hanging-tab active">★ 輪到你的回合</div>`
+                  ? `<div class="rail-hanging-tab active is-ai"><span>${esc(t('rail.aiActing'))}</span><button type="button" class="rail-ff-btn" id="btn-ai-fast-forward-board">${esc(t('rail.fastForward'))}</button></div>`
+                  : `<div class="rail-hanging-tab active">${esc(t('rail.yourTurn'))}</div>`
                 : ''
             }
           </div>
@@ -1727,7 +1764,7 @@ const GameUI = (() => {
     const needStageClues = state.players.length * 2;
     if (state.stage === 1) {
       if (!state.stage1Submitted) {
-        stageShortProgress = `離院線索 <strong>${teamClues}/${needStageClues}</strong>`;
+        stageShortProgress = t('map.stage1Clues', { cur: teamClues, need: needStageClues });
       } else {
         const nonCaps = state.players.filter((p) => !p.isCaptain && !p.dead && !p.escaped);
         const arrived =
@@ -1737,12 +1774,12 @@ const GameUI = (() => {
               : 0
             : nonCaps.filter((p) => p.location === 'attic').length;
         const totalNeed = state.players.length === 1 ? 1 : nonCaps.length;
-        stageShortProgress = `樓閣集合 <strong>${arrived}/${totalNeed}</strong>`;
+        stageShortProgress = t('map.stage1Attic', { cur: arrived, need: totalNeed });
       }
     } else if (state.stage === 2) {
-      stageShortProgress = `醫院獻索 <strong>${teamClues}/${needStageClues}</strong>`;
+      stageShortProgress = t('map.stage2Clues', { cur: teamClues, need: needStageClues });
     } else {
-      stageShortProgress = `祭壇 4D6`;
+      stageShortProgress = t('map.stage3Altar');
     }
 
     // 中央石板版圖：8 張原圖地點卡（3:4 零白邊）；所有地點皆由 state.locations[locId].clues 動態渲染放大鏡線索數量徽章
@@ -1764,21 +1801,20 @@ const GameUI = (() => {
             : ''
           : '';
 
-      // 全部 8 個地點皆統一由 location.clues 動態渲染放大鏡徽章（並以 min-height + flex-shrink: 0 鎖定卡底，絕不遺漏或被擠壓）
       const subBadges = [
         `<span class="loc-under-pill clues" data-loc-clues="${clueCount}" data-loc-id="${locId}">${SVG_ICONS.clue} ×${clueCount}</span>`,
       ];
       if (locId === 'altar') {
-        subBadges.push('<span class="loc-under-pill end">終局地點</span>');
+        subBadges.push(`<span class="loc-under-pill end">${esc(t('map.finale'))}</span>`);
       }
       if (locId === 'attic') {
-        subBadges.push(`<span class="loc-under-pill forbid ${isCaptainBlocked ? 'is-active' : ''}">隊長禁入</span>`);
+        subBadges.push(`<span class="loc-under-pill forbid ${isCaptainBlocked ? 'is-active' : ''}">${esc(t('map.forbid'))}</span>`);
       }
       if (locState.droppedClues > 0) {
-        subBadges.push(`<span class="loc-under-pill dropped">掉落 +${locState.droppedClues}</span>`);
+        subBadges.push(`<span class="loc-under-pill dropped">${esc(t('map.dropped', { n: locState.droppedClues }))}</span>`);
       }
       if (moveCheck.ok) {
-        subBadges.push(`<span class="loc-under-pill move">${moveCheck.cost === 0 ? '免費移' : `${moveCheck.cost}AP`}</span>`);
+        subBadges.push(`<span class="loc-under-pill move">${moveCheck.cost === 0 ? esc(t('map.freeMove')) : `${moveCheck.cost}AP`}</span>`);
       }
 
       return `
@@ -1789,10 +1825,10 @@ const GameUI = (() => {
             data-loc-click="${locId}"
             data-zoom-src="${esc(def.image)}"
             data-zoom-title="${def.number}. ${esc(def.name)}"
-            title="${moveCheck.ok ? `點擊移動至【${def.name}】（消耗 ${moveCheck.cost} AP）；點 🔍 或右鍵放大` : `【${def.name}】點擊或右鍵放大檢視`}"
+            title="${esc(moveCheck.ok ? t('map.moveTip', { name: def.name, cost: moveCheck.cost }) : t('map.zoomTip', { name: def.name }))}"
           >
             ${cardImgHtml(def.image, def.name)}
-            <button type="button" class="loc-zoom-btn" data-loc-zoom="${locId}" title="放大檢視地點卡">🔍</button>
+            <button type="button" class="loc-zoom-btn" data-loc-zoom="${locId}" title="${esc(def.name)}">🔍</button>
           </div>
           <div class="loc-under-strip" data-loc-strip="${locId}">${subBadges.join('')}</div>
         </div>
@@ -1810,7 +1846,7 @@ const GameUI = (() => {
           data-pawn-id="${p.id}"
           data-pawn-loc="${p.location}"
           style="--pawn-color:${p.color};"
-          title="${esc(p.name)}（${p.isCaptain ? '隊長' : '調查員'}）"
+          title="${esc(p.name)} (${esc(p.isCaptain ? t('rail.roleCaptain') : t('rail.roleInvestigator'))})"
         >
           ${p.isCaptain ? '<span class="token-crown" aria-hidden="true">👑</span>' : ''}
           <span class="token-portrait-ring">
@@ -1830,11 +1866,9 @@ const GameUI = (() => {
       })
       .join('');
 
-    // 側區：共同牌庫與棄牌堆
     const topDiscard = state.discardPile.length > 0 ? state.discardPile[state.discardPile.length - 1] : null;
     const topDiscardDef = topDiscard ? CARD_DEFS[topDiscard.cardId] : null;
 
-    // 側區：骰盅（Dice Tray）
     const isAtAltar = active.location === 'altar';
     const diceCountHere = isAtAltar ? 4 : 3;
     const altarCheck = isAtAltar ? GameEngine.canStartAltarRoll() : { ok: false };
@@ -1857,28 +1891,28 @@ const GameUI = (() => {
       ? `<div class="tray-result-tag ${state.lastRollSummary.pass ? 'pass' : 'fail'}">
           ${
             state.lastRollSummary.jackpotAutoPass
-              ? `${esc(state.lastRollSummary.playerName)} [6,6,6] ✨王炸！3 個 6 · 直接通過檢定`
+              ? esc(t('tray.jackpotBadge', { player: state.lastRollSummary.playerName }))
               : `${esc(state.lastRollSummary.playerName)} [${state.lastRollSummary.dice.join(',')}] = ${state.lastRollSummary.totalSum} ${
-                  state.lastRollSummary.jackpot ? '✨王炸' : state.lastRollSummary.pass ? '✅成功' : '❌失敗'
+                  state.lastRollSummary.jackpot ? t('tray.jackpotShort') : state.lastRollSummary.pass ? t('tray.passShort') : t('tray.failShort')
                 }`
           }
         </div>`
       : `<div class="tray-result-tag">${esc(currLocDef.shortName)}・${esc(currLocDef.checkLabel)}</div>`;
 
-    // 精簡事件／行動記錄（只顯示最新短句，對齊參考圖右下俐落事件框）
+    // 精簡事件／行動記錄（透過 I18N.formatLogEntry 即時隨語系轉換！）
     const logsHtml = state.logs
       .slice(0, 18)
-      .map(
-        (l) => `
+      .map((l) => {
+        const logText = typeof I18N !== 'undefined' ? I18N.formatLogEntry(l) : l.text;
+        return `
         <div class="log-item ${l.tone}">
           <span class="log-bullet">${l.tone === 'story' || l.tone === 'gold' ? '✦' : '•'}</span>
-          <span>${esc(l.text)}</span>
+          <span>${esc(logText)}</span>
         </div>
-      `
-      )
+      `;
+      })
       .join('');
 
-    // 下方目前玩家板塊：愛心血量列與復古懷錶／提燈行動力標記（精準還原參考圖）
     const handLimit = GameEngine.getHandLimit(active);
     const hasMultipleHumans = GameEngine.getHumanActiveCount() > 1;
     const hpHeartsHtml = Array.from(
@@ -1888,21 +1922,31 @@ const GameUI = (() => {
     const apBaseCount = Math.max(2, active.ap);
     const apTokensHtml = Array.from(
       { length: apBaseCount },
-      (_, i) => `<span class="ap-token-pip ${i < active.ap ? 'filled' : ''}" title="行動力 AP">${SVG_ICONS.bolt}</span>`
+      (_, i) => `<span class="ap-token-pip ${i < active.ap ? 'filled' : ''}" title="AP">${SVG_ICONS.bolt}</span>`
     ).join('');
 
     const activeStatusTags = [];
-    if (active.weaknessShield) activeStatusTags.push('<span class="status-tag">🛡️ 護盾</span>');
-    if (active.freeMoveThisTurn) activeStatusTags.push('<span class="status-tag">🏃 免費移</span>');
-    if (active.ignoreRestrictionCharges > 0) activeStatusTags.push(`<span class="status-tag">🗝️ 無視×${active.ignoreRestrictionCharges}</span>`);
-    if (active.visionDistorted) activeStatusTags.push('<span class="status-tag bad">👁️ 扭曲+2</span>');
-    if (active.apPenaltyNext > 0) activeStatusTags.push(`<span class="status-tag bad">🌀 -${active.apPenaltyNext}AP</span>`);
+    if (active.weaknessShield) activeStatusTags.push(`<span class="status-tag">${esc(t('dock.statusShield'))}</span>`);
+    if (active.freeMoveThisTurn) activeStatusTags.push(`<span class="status-tag">${esc(t('dock.statusFreeMove'))}</span>`);
+    if (active.ignoreRestrictionCharges > 0) activeStatusTags.push(`<span class="status-tag">${esc(t('dock.statusIgnore', { n: active.ignoreRestrictionCharges }))}</span>`);
+    if (active.visionDistorted) activeStatusTags.push(`<span class="status-tag bad">${esc(t('dock.statusVision'))}</span>`);
+    if (active.apPenaltyNext > 0) activeStatusTags.push(`<span class="status-tag bad">${esc(t('dock.statusApPen', { n: active.apPenaltyNext }))}</span>`);
 
-    // 身分辨認卡槽（預設牌背，提供按住秘密查看）
     const activeRoleDef = active.roleId ? ROLE_DEFS[active.roleId] : null;
     const canHoldPeek = !isAiTurn && Boolean(activeRoleDef);
     const idCardDefaultSrc = active.isCaptain ? CARD_IMAGES.role_captain : CARD_IMAGES.cardBack;
-    const idCardDefaultAlt = active.isCaptain ? '隊長角色卡' : '身分辨認卡（牌背）';
+    const idCardDefaultAlt = active.isCaptain ? t('dock.idCapCard') : t('dock.idBackCard');
+
+    // 手牌詳情條（在簡體／英文語系下即時呈現目前滑鼠移過或聚焦卡牌的譯名與完整效果純文字）
+    const hoveredDef =
+      uiState.hoveredHandCardId && CARD_DEFS[uiState.hoveredHandCardId]
+        ? CARD_DEFS[uiState.hoveredHandCardId]
+        : !isAiTurn && !state.handHidden && active.hand.length > 0
+        ? CARD_DEFS[active.hand[0].cardId]
+        : null;
+    const handDetailHtml = hoveredDef
+      ? `<strong class="hand-detail-name">${esc(hoveredDef.name)}</strong><span class="hand-detail-sep">·</span><span class="hand-detail-summary">${esc(hoveredDef.summary)}</span>`
+      : `<span class="hand-detail-placeholder">${esc(t('hand.detailHint'))}</span>`;
 
     let handHtml = '';
     const isFanned = !isAiTurn && !state.handHidden && active.hand.length > 0 && active.hand.length <= 5;
@@ -1912,46 +1956,46 @@ const GameUI = (() => {
           ${active.hand
             .map(
               (_, i) => `
-            <div class="card-frame ai-back-card" style="--fan-rot:${((i - (active.hand.length - 1) / 2) * 3).toFixed(1)}deg;" title="AI 手牌（牌背）">
-              ${cardImgHtml(CARD_IMAGES.cardBack, 'AI 手牌背面')}
+            <div class="card-frame ai-back-card" style="--fan-rot:${((i - (active.hand.length - 1) / 2) * 3).toFixed(1)}deg;">
+              ${cardImgHtml(CARD_IMAGES.cardBack, 'AI')}
             </div>
           `
             )
             .join('')}
-          ${active.hand.length === 0 ? '<div class="hand-empty-note">AI 目前無手牌</div>' : ''}
+          ${active.hand.length === 0 ? `<div class="hand-empty-note">${esc(t('hand.aiEmpty'))}</div>` : ''}
         </div>
       `;
     } else if (state.handHidden) {
       handHtml = `
         <div class="hand-empty-note" style="display:flex;align-items:center;gap:12px;">
           <div class="card-frame" style="height:108px;aspect-ratio:3/4;">
-            ${cardImgHtml(CARD_IMAGES.cardBack, '隱藏手牌')}
+            ${cardImgHtml(CARD_IMAGES.cardBack, t('hand.hidden'))}
           </div>
           <div>
-            <div style="color:var(--parchment);margin-bottom:6px;">手牌已遮蔽（防同螢幕偷看）</div>
-            <button type="button" class="btn-gold btn-sm" id="btn-unhide-hand">顯示「${esc(active.name)}」手牌（${active.hand.length} 張）</button>
+            <div style="color:var(--parchment);margin-bottom:6px;">${esc(t('hand.hidden'))}</div>
+            <button type="button" class="btn-gold btn-sm" id="btn-unhide-hand">${esc(t('hand.revealBtn', { name: active.name, count: active.hand.length }))}</button>
           </div>
         </div>
       `;
     } else if (active.hand.length === 0) {
-      handHtml = `<div class="hand-empty-note">目前沒有手牌。</div>`;
+      handHtml = `<div class="hand-empty-note">${esc(t('hand.empty'))}</div>`;
     } else {
       const mid = (active.hand.length - 1) / 2;
       handHtml = active.hand
         .map((c, idx) => {
           const def = CARD_DEFS[c.cardId];
           const canPlayNow = !isBlocked && def.timing === 'action' && active.cardsPlayedThisTurn < 3;
-          const playLabel = def.timing === 'roll' ? '擲骰用' : '打出';
+          const playLabel = def.timing === 'roll' ? t('hand.rollOnly') : t('hand.play');
           const rot = isFanned ? ((idx - mid) * 3.4).toFixed(1) : '0';
           const liftY = isFanned ? (Math.abs(idx - mid) * 4.5).toFixed(1) : '0';
           return `
-            <div class="hand-card-slot ${canPlayNow ? 'is-playable' : ''} ${isFanned ? 'fanned-card' : ''}" style="--fan-rot:${rot}deg;--fan-y:${liftY}px;">
+            <div class="hand-card-slot ${canPlayNow ? 'is-playable' : ''} ${isFanned ? 'fanned-card' : ''}" data-hand-card-id="${esc(c.cardId)}" style="--fan-rot:${rot}deg;--fan-y:${liftY}px;">
               <div
                 class="card-frame"
                 data-zoom-src="${esc(def.image)}"
                 data-zoom-title="${esc(def.name)}"
                 data-hand-zoom="${esc(c.uid)}"
-                title="點擊或右鍵放大檢視【${esc(def.name)}】"
+                title="${esc(def.name)} — ${esc(def.summary)}"
               >
                 ${cardImgHtml(def.image, def.name)}
               </div>
@@ -1962,13 +2006,13 @@ const GameUI = (() => {
                   data-play-card="${esc(c.uid)}"
                   ${canPlayNow ? '' : 'disabled'}
                   title="${esc(def.summary)}"
-                >${playLabel}</button>
+                >${esc(playLabel)}</button>
                 <button
                   type="button"
                   class="btn-ghost"
                   data-zoom-btn-src="${esc(def.image)}"
                   data-zoom-btn-title="${esc(def.name)}"
-                  title="放大檢視"
+                  title="${esc(def.name)}"
                 >🔍</button>
               </div>
             </div>
@@ -1977,57 +2021,47 @@ const GameUI = (() => {
         .join('');
     }
 
-    // 計算「可用行動面板」各項合法狀態與不可用原因提示
     const reachableLocs = LOCATION_ORDER.filter((id) => GameEngine.canMoveTo(active, id).ok);
     const canMoveAny = !isBlocked && reachableLocs.length > 0;
+    const locJoiner = typeof I18N !== 'undefined' && I18N.getLocale() === 'en' ? ', ' : '、';
     let moveDisabledReason = '';
-    if (isAiTurn) moveDisabledReason = '目前為 AI 行動回合';
+    if (isAiTurn) moveDisabledReason = t('act.tipAi');
     else if (state.stage === 1 && !state.stage1Submitted && active.location === 'hospital' && active.ignoreRestrictionCharges <= 0) {
-      moveDisabledReason = `須先於醫院累積並上繳 ${needStageClues} 個線索才能離開`;
+      moveDisabledReason = t('act.tipLeaveHosp', { need: needStageClues });
     } else if (active.ap < 1 && !active.freeMoveThisTurn) {
-      moveDisabledReason = 'AP 不足（移動需 1 AP）';
+      moveDisabledReason = t('act.tipNoApMove');
     } else if (!canMoveAny) {
       const blockedAttic = currLocDef.connections.includes('attic') && active.isCaptain && state.players.length > 1;
-      moveDisabledReason = blockedAttic ? '聖堂樓閣隊長禁入或無其他可前往地點' : '目前無可前往地點';
+      moveDisabledReason = blockedAttic ? t('act.tipNoDestAttic') : t('act.tipNoDest');
     }
-    const moveCostLabel = active.freeMoveThisTurn ? '免費' : '1 AP';
+    const moveCostLabel = active.freeMoveThisTurn ? t('act.free') : '1 AP';
 
     const searchDisabledReason = isAiTurn
-      ? '目前為 AI 行動回合'
+      ? t('act.tipAi')
       : isAtAltar
-      ? '村郊祭壇請使用「祭壇檢定」'
+      ? t('act.tipUseAltar')
       : currLoc.clues <= 0
-      ? '此地點線索已搜空'
+      ? t('act.tipNoClues')
       : active.ap < 1
-      ? 'AP 不足（需 1 AP）'
+      ? t('act.tipNoAp')
       : '';
 
     const pickupDisabledReason = isAiTurn
-      ? '目前為 AI 行動回合'
+      ? t('act.tipAi')
       : currLoc.droppedClues <= 0
-      ? '目前地點無死亡隊友掉落線索'
+      ? t('act.tipNoDrop')
       : active.ap < 1
-      ? 'AP 不足（需 1 AP）'
+      ? t('act.tipNoAp')
       : '';
 
     const canAltarAction = !isBlocked && isAtAltar && altarCheck.ok;
     const altarDisabledReason = isAiTurn
-      ? '目前為 AI 行動回合'
+      ? t('act.tipAi')
       : state.stage !== 3
-      ? '須推進至階段三才可進行祭壇檢定'
+      ? t('act.tipStage3')
       : !isAtAltar
-      ? '須先移動至【村郊祭壇】'
+      ? t('act.tipNeedAltar')
       : altarCheck.reason || '';
-
-    const stageSubmitDisabledReason = isAiTurn
-      ? '目前為 AI 行動回合'
-      : state.stage === 1 && state.stage1Submitted
-      ? '階段一線索已上繳，請前往聖堂樓閣'
-      : state.stage === 2 && active.location !== 'hospital'
-      ? '須前往【聖心市立醫院】獻上線索'
-      : teamClues < needStageClues
-      ? `全隊線索不足（目前 ${teamClues}/${needStageClues}）`
-      : '';
 
     const isMuted = SoundFX.isMuted();
     const clueTarget = state.stage === 3 ? 2 : needStageClues;
@@ -2049,7 +2083,7 @@ const GameUI = (() => {
       ? `style="background-image:url('${esc(UI_ASSET_IMAGES.diceTrayBg)}');background-size:cover;background-position:center;"`
       : '';
     const cornerLanternHtml = UI_ASSET_IMAGES?.cornerLantern
-      ? `<img src="${esc(UI_ASSET_IMAGES.cornerLantern)}" alt="提燈" class="slab-lantern-img" />`
+      ? `<img src="${esc(UI_ASSET_IMAGES.cornerLantern)}" alt="Lantern" class="slab-lantern-img" />`
       : `<svg viewBox="0 0 64 82" class="slab-lantern-svg" aria-hidden="true">
           <defs>
             <radialGradient id="cornerLampFlame" cx="50%" cy="54%" r="50%">
@@ -2070,44 +2104,46 @@ const GameUI = (() => {
           <ellipse cx="32" cy="72" rx="18" ry="4.5" fill="#2a2219" stroke="#8a7048" stroke-width="1.3"/>
         </svg>`;
 
-    const activeRoleShort = active.isCaptain ? '隊長' : active.isAI ? 'AI 調查員' : '調查員';
+    const activeRoleShort = active.isCaptain
+      ? t('rail.roleCaptain')
+      : active.isAI
+      ? t('rail.roleAiInvestigator')
+      : t('rail.roleInvestigator');
 
-    // 精簡不可用原因短標（不可用時降低對比並直接標示原因）
     const moveShortReason = isAiTurn
-      ? 'AI回合'
+      ? t('act.rAi')
       : state.stage === 1 && !state.stage1Submitted && active.location === 'hospital' && active.ignoreRestrictionCharges <= 0
-      ? '需先離院'
+      ? t('act.rLeaveHosp')
       : active.ap < 1 && !active.freeMoveThisTurn
-      ? 'AP不足'
-      : '無可移地';
+      ? t('act.rNoAp')
+      : t('act.rNoDest');
 
     const searchShortReason = isAiTurn
-      ? 'AI回合'
+      ? t('act.rAi')
       : isAtAltar
-      ? '用祭壇檢定'
+      ? t('act.rUseAltar')
       : currLoc.clues <= 0
-      ? '已搜空'
+      ? t('act.rEmpty')
       : active.ap < 1
-      ? 'AP不足'
+      ? t('act.rNoAp')
       : '';
 
     const pickupShortReason = isAiTurn
-      ? 'AI回合'
+      ? t('act.rAi')
       : currLoc.droppedClues <= 0
-      ? '無掉落'
+      ? t('act.rNoDrop')
       : active.ap < 1
-      ? 'AP不足'
+      ? t('act.rNoAp')
       : '';
 
     const altarShortReason = isAiTurn
-      ? 'AI回合'
+      ? t('act.rAi')
       : state.stage !== 3
-      ? '限階段三'
+      ? t('act.rStage3')
       : altarCheck.reason
-      ? '條件未足'
+      ? t('act.rCond')
       : '';
 
-    // 核心 4 顆垂直按鈕：明確區分「推薦（燈籠金）」、「可用」與「不可用（低對比＋原因短標）」
     const showSubmitInSlot3 = Boolean(stageClueReq && !canPickupDropped);
     const recommendSearch = !showSubmitInSlot3 && (isAtAltar ? canAltarAction : canSearchHere);
     const recommendMove = !showSubmitInSlot3 && !recommendSearch && canMoveAny;
@@ -2118,15 +2154,15 @@ const GameUI = (() => {
           class="dock-action-btn ${canAltarAction ? 'is-ready is-recommended' : 'is-disabled-action'}"
           id="btn-act-altar"
           ${canAltarAction ? '' : 'disabled'}
-          title="${esc(canAltarAction ? '於村郊祭壇擲 4D6 阻止奉獻典禮' : altarDisabledReason)}"
-        ><span class="act-main">【祭壇檢定】</span><span class="act-sub">${canAltarAction ? '(1AP+2索)' : esc(altarShortReason || '不可用')}</span></button>`
+          title="${esc(canAltarAction ? t('tray.altarBtn') : altarDisabledReason)}"
+        ><span class="act-main">${esc(t('act.altar'))}</span><span class="act-sub">${canAltarAction ? esc(t('act.altarCost')) : esc(altarShortReason || t('act.unavail'))}</span></button>`
       : `<button
           type="button"
           class="dock-action-btn ${canSearchHere ? (recommendSearch ? 'is-ready is-recommended' : 'is-ready') : 'is-disabled-action'}"
           id="btn-act-search"
           ${canSearchHere ? '' : 'disabled'}
-          title="${esc(canSearchHere ? `於【${currLocDef.name}】進行 3D6 搜證（剩餘 ${currLoc.clues} 線索）` : searchDisabledReason)}"
-        ><span class="act-main">【搜證擲骰】</span><span class="act-sub">${canSearchHere ? '(1 AP)' : esc(searchShortReason || '不可用')}</span></button>`;
+          title="${esc(canSearchHere ? `${currLocDef.name} (${currLocDef.checkLabel})` : searchDisabledReason)}"
+        ><span class="act-main">${esc(t('act.search'))}</span><span class="act-sub">${canSearchHere ? '(1 AP)' : esc(searchShortReason || t('act.unavail'))}</span></button>`;
 
     const thirdSlotBtnHtml = showSubmitInSlot3
       ? `<button
@@ -2134,17 +2170,17 @@ const GameUI = (() => {
           class="dock-action-btn is-ready is-recommended is-highlight"
           id="btn-act-submit"
           title="${esc(stageClueReq.label)}"
-        ><span class="act-main">【${state.stage === 1 ? '上繳線索' : '醫院獻索'}】</span><span class="act-sub">(${needStageClues} 索)</span></button>`
+        ><span class="act-main">${esc(state.stage === 1 ? t('act.submit1') : t('act.submit2'))}</span><span class="act-sub">${esc(t('act.clueCost', { n: needStageClues }))}</span></button>`
       : `<button
           type="button"
           class="dock-action-btn ${canPickupDropped ? 'is-ready' : 'is-disabled-action'}"
           id="btn-act-pickup"
           ${canPickupDropped ? '' : 'disabled'}
-          title="${esc(canPickupDropped ? `拾取掉落於此的 ${currLoc.droppedClues} 個線索` : pickupDisabledReason)}"
-        ><span class="act-main">【拾取線索】</span><span class="act-sub">${canPickupDropped ? '(1 AP)' : esc(pickupShortReason || '不可用')}</span></button>`;
+          title="${esc(canPickupDropped ? `${t('act.pickup')} (+${currLoc.droppedClues})` : pickupDisabledReason)}"
+        ><span class="act-main">${esc(t('act.pickup'))}</span><span class="act-sub">${canPickupDropped ? '(1 AP)' : esc(pickupShortReason || t('act.unavail'))}</span></button>`;
 
     const unlockedStages = Array.isArray(state.unlockedStages) ? state.unlockedStages : [state.stage];
-    const romanLabels = { 1: '一', 2: '二', 3: '三' };
+    const romanLabels = typeof I18N !== 'undefined' && I18N.getLocale() === 'en' ? { 1: 'I', 2: 'II', 3: 'III' } : { 1: '一', 2: '二', 3: '三' };
     const chapterArchiveHtml = unlockedStages
       .map(
         (sNum) => `
@@ -2152,7 +2188,7 @@ const GameUI = (() => {
             type="button"
             class="chapter-pill ${sNum === state.stage ? 'is-current' : ''}"
             data-chapter-stage="${sNum}"
-            title="隨時回看：${esc(STAGE_DEFS[sNum].name)}"
+            title="${esc(STAGE_DEFS[sNum].name)}"
           >${romanLabels[sNum] || sNum}</button>
         `
       )
@@ -2160,7 +2196,6 @@ const GameUI = (() => {
 
     appEl.innerHTML = `
       <div class="app-shell steam-tabletop mockup-tabletop" ${tabletopBgStyle}>
-        <!-- 哥德深石板／舊木桌氛圍、暗角暈影與角落微光 -->
         <div class="tabletop-atmosphere" aria-hidden="true">
           <div class="tabletop-stone-grain"></div>
           <div class="tabletop-lantern-corner tr"></div>
@@ -2168,7 +2203,6 @@ const GameUI = (() => {
           <div class="tabletop-vignette"></div>
         </div>
 
-        <!-- 區域一（頂部）：左階段與團隊線索｜中遊戲標題與輪數｜右音效、遊戲說明書、設定圖示 -->
         <header class="mockup-topbar">
           <div class="stage-plaque">
             <div class="stage-plaque-top">
@@ -2177,60 +2211,58 @@ const GameUI = (() => {
                 class="stage-plaque-title"
                 data-zoom-src="${esc(stageDef.image)}"
                 data-zoom-title="${esc(stageDef.name)}"
-                title="點擊放大檢視階段任務卡"
-              >【${esc(stageDef.name)}】</button>
+                title="${esc(t('top.stageZoomTip'))}"
+              >${esc(stageDef.name)}</button>
               <div class="stage-plaque-right-tools">
-                <div class="chapter-archive-strip" title="已解鎖章節（點擊隨時回看原圖）">
+                <div class="chapter-archive-strip" title="${esc(t('top.chapterTip'))}">
                   ${chapterArchiveHtml}
                 </div>
                 ${
                   stageClueReq
-                    ? `<button type="button" class="btn-gold btn-xs" id="btn-topbar-clue-submit">📜 上繳線索</button>`
+                    ? `<button type="button" class="btn-gold btn-xs" id="btn-topbar-clue-submit">${esc(t('top.submitClues'))}</button>`
                     : ''
                 }
               </div>
             </div>
             <div class="stage-plaque-meter">
-              <span class="plaque-clue-text">團隊線索：<strong>${teamClues} / ${clueTarget}</strong> ${SVG_ICONS.clue}</span>
-              <div class="clue-seg-track" title="團隊線索進度 ${teamClues}/${clueTarget}">${clueSegmentsHtml}</div>
+              <span class="plaque-clue-text">${esc(t('top.teamClues'))}<strong>${teamClues} / ${clueTarget}</strong> ${SVG_ICONS.clue}</span>
+              <div class="clue-seg-track" title="${teamClues}/${clueTarget}">${clueSegmentsHtml}</div>
             </div>
           </div>
 
           <div class="title-cartouche">
             <span class="cartouche-flourish left" aria-hidden="true">❧</span>
             <div class="cartouche-frame">
-              <h1>1951：被詛咒的麵包</h1>
+              <h1>${esc(t('game.title'))}</h1>
               <div class="cartouche-sub">
-                <span>THE CURSED BREAD · DIGITAL TABLETOP</span>
+                <span>${esc(t('top.subtitle'))}</span>
                 <span class="cartouche-meta-dot">·</span>
-                <span>第 ${state.round} 輪</span>
-                ${state.lockdownRoundsLeft > 0 ? `<span class="cartouche-lockdown">⛓️ 封鎖戒嚴</span>` : ''}
+                <span>${esc(t('top.round', { n: state.round }))}</span>
+                ${state.lockdownRoundsLeft > 0 ? `<span class="cartouche-lockdown">${esc(t('top.lockdown'))}</span>` : ''}
               </div>
             </div>
             <span class="cartouche-flourish right" aria-hidden="true">❧</span>
           </div>
 
           <div class="topbar-icon-btns">
-            <button type="button" class="icon-sq-btn ${SoundFX.isBgmMuted() ? 'is-audio-off' : ''}" id="btn-toggle-bgm" title="${SoundFX.isBgmMuted() ? '開啟背景配樂（BGM）' : '關閉背景配樂（BGM）'}" aria-label="切換背景配樂" aria-pressed="${SoundFX.isBgmMuted() ? 'true' : 'false'}">🎵</button>
-            <button type="button" class="icon-sq-btn ${SoundFX.isAmbienceMuted() ? 'is-audio-off' : ''}" id="btn-toggle-amb" title="${SoundFX.isAmbienceMuted() ? '開啟場景環境底噪（Ambience）' : '關閉場景環境底噪（Ambience）'}" aria-label="切換場景環境音" aria-pressed="${SoundFX.isAmbienceMuted() ? 'true' : 'false'}">${SVG_ICONS.mist}</button>
-            <button type="button" class="icon-sq-btn ${isMuted ? 'is-audio-off' : ''}" id="btn-toggle-mute" title="${isMuted ? '開啟全部音訊' : '總靜音（全部音軌）'}" aria-label="靜音切換" aria-pressed="${isMuted ? 'true' : 'false'}">
+            ${typeof I18N !== 'undefined' ? I18N.renderSwitcherHtml('topbar') : ''}
+            <button type="button" class="icon-sq-btn ${SoundFX.isBgmMuted() ? 'is-audio-off' : ''}" id="btn-toggle-bgm" title="${esc(SoundFX.isBgmMuted() ? t('audio.bgmTipOn') : t('audio.bgmTipOff'))}" aria-label="BGM" aria-pressed="${SoundFX.isBgmMuted() ? 'true' : 'false'}">🎵</button>
+            <button type="button" class="icon-sq-btn ${SoundFX.isAmbienceMuted() ? 'is-audio-off' : ''}" id="btn-toggle-amb" title="${esc(SoundFX.isAmbienceMuted() ? t('audio.ambTipOn') : t('audio.ambTipOff'))}" aria-label="Ambience" aria-pressed="${SoundFX.isAmbienceMuted() ? 'true' : 'false'}">${SVG_ICONS.mist}</button>
+            <button type="button" class="icon-sq-btn ${isMuted ? 'is-audio-off' : ''}" id="btn-toggle-mute" title="${esc(isMuted ? t('audio.muteTipOn') : t('audio.muteTipOff'))}" aria-label="Mute" aria-pressed="${isMuted ? 'true' : 'false'}">
               ${isMuted ? '🔇' : '🔊'}
             </button>
-            <button type="button" class="icon-pill-btn" id="btn-open-rules" title="開啟調查員手冊・遊戲說明書" aria-label="開啟遊戲說明書">
-              <span aria-hidden="true">📖</span><span>遊戲說明書</span>
+            <button type="button" class="icon-pill-btn" id="btn-open-rules" title="${esc(t('top.manualTip'))}" aria-label="${esc(t('setup.manualBtn'))}">
+              <span aria-hidden="true">📖</span><span>${esc(t('setup.manualBtn'))}</span>
             </button>
-            <button type="button" class="icon-sq-btn" id="btn-restart-game" title="設定與重開新局" aria-label="設定與重開新局">⚙️</button>
+            <button type="button" class="icon-sq-btn" id="btn-restart-game" title="${esc(t('top.restartTip'))}" aria-label="${esc(t('top.restartTip'))}">⚙️</button>
           </div>
         </header>
 
-        <!-- 主體三欄空間：左側直排玩家卡｜中央雕刻石板地圖｜右側骰盅・牌堆・事件框 -->
         <div class="mockup-arena">
-          <!-- 區域一（左側）：1-4 位玩家狀態卡（含對應身分辨認卡插畫頭像、無截斷兩行狀態、整合式「★ 輪到你的回合」） -->
-          <aside class="left-roster-rail" aria-label="調查小隊狀態">
+          <aside class="left-roster-rail" aria-label="Roster">
             <div class="rail-players-stack">${leftRailPlayersHtml}</div>
           </aside>
 
-          <!-- 區域二（中央）：雕刻石板主版圖（獨立左上階段 1 卡＋8 張原圖地點卡與動態 location.clues 徽章＋卡底緊湊頭像徽章列） -->
           <section class="stone-map-slab" ${stoneSlabBgStyle}>
             <div class="slab-parchment-corner" aria-hidden="true"></div>
             <div class="slab-corner-lantern" aria-hidden="true">
@@ -2242,16 +2274,15 @@ const GameUI = (() => {
               <div class="map-stage" id="map-stage">
                 <svg class="map-routes-svg" id="map-routes-svg"></svg>
 
-                <!-- 左上獨立階段任務卡（不壓住地點卡或連線箭頭） -->
                 <div class="stage-board-node">
                   <div
                     class="card-frame stage-board-card"
                     data-zoom-src="${esc(stageDef.image)}"
                     data-zoom-title="${esc(stageDef.name)}"
-                    title="點擊放大檢視當前階段任務卡"
+                    title="${esc(t('top.stageZoomTip'))}"
                   >
                     ${cardImgHtml(stageDef.image, stageDef.name)}
-                    <div class="loc-badge-top"><span class="mini-pill clues">階段 ${state.stage}</span></div>
+                    <div class="loc-badge-top"><span class="mini-pill clues">${esc(t('map.stageTag', { n: state.stage }))}</span></div>
                   </div>
                   <div class="stage-board-meta">${stageShortProgress}</div>
                 </div>
@@ -2265,25 +2296,24 @@ const GameUI = (() => {
             </div>
           </section>
 
-          <!-- 區域三（右側）：上骰盅與目標地點檢定連結｜中並排共同牌庫＆棄牌堆｜下精簡事件框 -->
           <aside class="right-tools-rail">
             <div class="dice-tray-module ${canRollInTray ? 'is-target-linked' : ''}">
-              <div class="dice-tray-plaque">骰盅</div>
+              <div class="dice-tray-plaque">${esc(t('tray.title'))}</div>
               <div
                 class="dice-tray-well ${canRollInTray ? 'is-clickable' : ''} ${activeFb ? `fx-${activeFb.kind}` : ''}"
                 id="dice-tray-well-click"
                 ${diceTrayBgStyle}
-                title="${esc(canRollInTray ? '點擊骰盅立即擲骰檢定' : isAtAltar ? altarDisabledReason : searchDisabledReason)}"
+                title="${esc(canRollInTray ? t('tray.clickTip') : isAtAltar ? altarDisabledReason : searchDisabledReason)}"
               >
                 <div class="tray-dice-row" id="tray-dice-row">${trayDiceHtml}</div>
               </div>
               <div class="dice-tray-footer ${canRollInTray ? 'is-target-linked' : ''}">
                 ${
                   isAtAltar
-                    ? `<button type="button" class="dice-tray-trigger ${canAltarAction ? 'is-ready' : ''}" id="btn-search-loc" ${canAltarAction ? '' : 'disabled'} title="${esc(altarDisabledReason || '於祭壇擲 4D6 阻止典禮')}">4D6 祭壇檢定</button>`
-                    : `<button type="button" class="dice-tray-trigger ${canSearchHere ? 'is-ready' : ''}" id="btn-search-loc" ${canSearchHere ? '' : 'disabled'} title="${esc(searchDisabledReason || '於目前地點擲 3D6 搜證')}">3D6 搜證檢定</button>`
+                    ? `<button type="button" class="dice-tray-trigger ${canAltarAction ? 'is-ready' : ''}" id="btn-search-loc" ${canAltarAction ? '' : 'disabled'} title="${esc(altarDisabledReason || t('tray.altarBtn'))}">${esc(t('tray.altarBtn'))}</button>`
+                    : `<button type="button" class="dice-tray-trigger ${canSearchHere ? 'is-ready' : ''}" id="btn-search-loc" ${canSearchHere ? '' : 'disabled'} title="${esc(searchDisabledReason || t('tray.searchBtn'))}">${esc(t('tray.searchBtn'))}</button>`
                 }
-                <div class="tray-target-line" title="目前檢定目標地點與門檻">
+                <div class="tray-target-line" title="${esc(currLocDef.effectDesc || currLocDef.checkLabel)}">
                   <span class="tray-target-dot" aria-hidden="true"></span>
                   <span>${esc(currLocDef.shortName)}・${esc(currLocDef.checkLabel)}</span>
                 </div>
@@ -2291,37 +2321,36 @@ const GameUI = (() => {
               </div>
             </div>
 
-            <!-- 右中：並排共同牌庫（真實卡背原圖）與棄牌堆（真實正面原圖） -->
             <div class="piles-module">
               <div class="piles-row">
                 <div class="pile-col">
                   ${
                     state.deck.length > 0
                       ? `<div class="deck-stack-wrap">
-                          <div class="card-frame" data-zoom-src="${esc(CARD_IMAGES.cardBack)}" data-zoom-title="共同牌庫（剩餘 ${state.deck.length} 張）" style="cursor:zoom-in;">
-                            ${cardImgHtml(CARD_IMAGES.cardBack, '共同牌庫牌背')}
+                          <div class="card-frame" data-zoom-src="${esc(CARD_IMAGES.cardBack)}" data-zoom-title="${esc(t('tray.deckZoom', { count: state.deck.length }))}" style="cursor:zoom-in;">
+                            ${cardImgHtml(CARD_IMAGES.cardBack, t('tray.deckTitle'))}
                           </div>
                         </div>`
-                      : `<div class="empty-pile-well">牌庫已空</div>`
+                      : `<div class="empty-pile-well">${esc(t('tray.deckEmpty'))}</div>`
                   }
-                  <div class="pile-caption">共同牌庫<span>(${state.deck.length} 張・抽乾 ${state.deckExhaustCount}/${exhaustLimit})</span></div>
+                  <div class="pile-caption">${esc(t('tray.deckTitle'))}<span>${esc(t('tray.deckMeta', { count: state.deck.length, cur: state.deckExhaustCount, max: exhaustLimit }))}</span></div>
                 </div>
 
                 <div class="pile-col">
                   ${
                     topDiscardDef
                       ? `<div class="deck-stack-wrap">
-                          <div class="card-frame" id="discard-top-card" data-zoom-src="${esc(topDiscardDef.image)}" data-zoom-title="棄牌堆頂：${esc(topDiscardDef.name)}" style="cursor:zoom-in;" title="點擊放大檢視棄牌堆最上方卡牌">
+                          <div class="card-frame" id="discard-top-card" data-zoom-src="${esc(topDiscardDef.image)}" data-zoom-title="${esc(t('tray.discardTopZoom', { name: topDiscardDef.name }))}" style="cursor:zoom-in;" title="${esc(topDiscardDef.name)}">
                             ${cardImgHtml(topDiscardDef.image, topDiscardDef.name)}
                           </div>
                         </div>`
-                      : `<div class="empty-pile-well">尚無棄牌</div>`
+                      : `<div class="empty-pile-well">${esc(t('tray.discardEmpty'))}</div>`
                   }
                   <div class="pile-caption">
-                    棄牌堆<span>(${state.discardPile.length} 張)</span>
+                    ${esc(t('tray.discardTitle'))}<span>${esc(t('tray.discardMeta', { count: state.discardPile.length }))}</span>
                     ${
                       state.discardPile.length > 1
-                        ? `<button type="button" class="pile-view-link" id="btn-view-discards">檢視</button>`
+                        ? `<button type="button" class="pile-view-link" id="btn-view-discards">${esc(t('tray.viewDiscards'))}</button>`
                         : ''
                     }
                   </div>
@@ -2329,20 +2358,17 @@ const GameUI = (() => {
               </div>
             </div>
 
-            <!-- 右下：精簡暗框事件／行動記錄 -->
             <div class="log-module">
               <div class="log-list">${logsHtml}</div>
             </div>
           </aside>
         </div>
 
-        <!-- 區域四（下方）：當前玩家專屬板塊（1.頭像狀態｜2.身分辨認卡｜3.四顆核心行動鈕｜4.放大原圖手牌） -->
         <footer class="bottom-player-dock ${!isAiTurn && state.phase === 'playing' ? 'my-turn-glow' : ''} ${shouldFlashBoardThisRender ? 'turn-flash' : ''}">
-          <!-- 1. 左側：目前玩家頭像、角色、愛心 HP、AP 標記與持有線索 -->
           <section class="dock-vitals">
             <div class="dock-portrait-wrap">
               ${renderAvatarHtml(active, 'dock')}
-              <span class="dock-clue-corner" title="持有線索">${SVG_ICONS.clue}</span>
+              <span class="dock-clue-corner" title="${esc(t('dock.clues'))}">${SVG_ICONS.clue}</span>
             </div>
             <div class="dock-vitals-info">
               <div class="dock-name-row">
@@ -2350,19 +2376,19 @@ const GameUI = (() => {
                 <span class="dock-loc-chip">${esc(currLocDef.shortName)}</span>
               </div>
               <div class="dock-stat-line">
-                <span class="dock-stat-lbl">生命值: <strong>${active.hp}/${active.maxHp}</strong></span>
+                <span class="dock-stat-lbl">${esc(t('dock.hp'))} <strong>${active.hp}/${active.maxHp}</strong></span>
                 <div class="hp-hearts-row">${hpHeartsHtml}</div>
               </div>
               <div class="dock-stat-line">
-                <span class="dock-stat-lbl">行動力: <strong>${active.ap}/${apBaseCount} AP</strong></span>
+                <span class="dock-stat-lbl">${esc(t('dock.ap'))} <strong>${active.ap}/${apBaseCount} AP</strong></span>
                 <div class="ap-tokens-row">${apTokensHtml}</div>
               </div>
               <div class="dock-bottom-meta">
-                <span class="dock-clues-stat">持有線索: <strong>${active.clues}</strong> ${SVG_ICONS.clue}</span>
-                <span class="dock-hand-cap">手牌 <strong>${active.hand.length}/${handLimit}</strong></span>
+                <span class="dock-clues-stat">${esc(t('dock.clues'))} <strong>${active.clues}</strong> ${SVG_ICONS.clue}</span>
+                <span class="dock-hand-cap">${esc(t('dock.hand'))} <strong>${active.hand.length}/${handLimit}</strong></span>
                 ${
                   hasMultipleHumans && !isAiTurn
-                    ? `<button type="button" class="btn-ghost btn-xxs" id="btn-toggle-hand">${state.handHidden ? '👁️ 顯示' : '🙈 遮牌'}</button>`
+                    ? `<button type="button" class="btn-ghost btn-xxs" id="btn-toggle-hand">${esc(state.handHidden ? t('dock.showHand') : t('dock.hideHand'))}</button>`
                     : ''
                 }
               </div>
@@ -2370,41 +2396,39 @@ const GameUI = (() => {
             </div>
           </section>
 
-          <!-- 2. 中偏左：身分辨認卡（真實卡背原圖＋按住秘密查看） -->
-          <section class="dock-identity" aria-label="身分辨認卡">
-            <div class="dock-id-title">身分辨認卡</div>
+          <section class="dock-identity" aria-label="${esc(t('dock.idTitle'))}">
+            <div class="dock-id-title">${esc(t('dock.idTitle'))}</div>
             <div
               class="card-frame pb-id-card-frame"
               id="pb-id-card-frame"
               data-zoom-src="${esc(idCardDefaultSrc)}"
               data-zoom-title="${esc(idCardDefaultAlt)}"
-              title="${active.isCaptain ? '點擊放大隊長角色卡' : '預設牌背覆蓋，請按住下方按鈕秘密查看'}"
+              title="${esc(idCardDefaultAlt)}"
             >
               ${cardImgHtml(idCardDefaultSrc, idCardDefaultAlt)}
             </div>
             <div class="dock-id-btns">
               ${
                 canHoldPeek && !active.isCaptain
-                  ? `<button type="button" class="dock-peek-btn" id="btn-hold-peek-id" title="按住不放立即翻開秘密身分，鬆手自動蓋回">按住秘密查看</button>`
-                  : `<span class="pb-id-tag">${active.isCaptain ? '公開隊長' : isAiTurn ? 'AI 秘密身分' : '階段二抽取'}</span>`
+                  ? `<button type="button" class="dock-peek-btn" id="btn-hold-peek-id">${esc(t('dock.idHoldPeek'))}</button>`
+                  : `<span class="pb-id-tag">${esc(active.isCaptain ? t('dock.idPublicCap') : isAiTurn ? t('dock.idAiSecret') : t('dock.idStage2'))}</span>`
               }
               ${
                 state.players.some((p) => !p.isAI) && state.players.length > 1
-                  ? `<button type="button" class="dock-modal-peek-btn" id="btn-secret-peek" title="開啟秘密身分確認視窗">🎭</button>`
+                  ? `<button type="button" class="dock-modal-peek-btn" id="btn-secret-peek" title="${esc(t('dock.idModalTip'))}">🎭</button>`
                   : ''
               }
             </div>
           </section>
 
-          <!-- 3. 中間：4 顆垂直排列的核心行動按鈕（清楚區分推薦／可用／不可用原因） -->
-          <section class="dock-actions" aria-label="核心行動">
+          <section class="dock-actions" aria-label="Actions">
             <button
               type="button"
               class="dock-action-btn ${canMoveAny ? (recommendMove ? 'is-ready is-recommended' : 'is-ready') : 'is-disabled-action'}"
               id="btn-act-move"
               ${canMoveAny ? '' : 'disabled'}
-              title="${esc(canMoveAny ? `點擊版圖金框地點前往：${reachableLocs.map((id) => LOCATION_DEFS[id].shortName).join('、')}` : moveDisabledReason)}"
-            ><span class="act-main">【移動】</span><span class="act-sub">${canMoveAny ? `(${moveCostLabel})` : esc(moveShortReason)}</span></button>
+              title="${esc(canMoveAny ? t('act.tipMoveTargets', { targets: reachableLocs.map((id) => LOCATION_DEFS[id].shortName).join(locJoiner) }) : moveDisabledReason)}"
+            ><span class="act-main">${esc(t('act.move'))}</span><span class="act-sub">${canMoveAny ? `(${esc(moveCostLabel)})` : esc(moveShortReason)}</span></button>
 
             ${secondSlotBtnHtml}
             ${thirdSlotBtnHtml}
@@ -2414,14 +2438,14 @@ const GameUI = (() => {
               class="dock-action-btn is-end-turn ${isBlocked ? 'is-disabled-action' : 'is-ready'}"
               id="btn-end-turn"
               ${isBlocked ? 'disabled' : ''}
-              title="${isBlocked ? '請先完成目前彈窗或等待 AI 結束回合' : '結束本回合並輪到下一位調查員'}"
-            ><span class="act-main">【結束回合】</span></button>
+              title="${esc(isBlocked ? t('act.tipEndBlocked') : t('act.tipEndReady'))}"
+            ><span class="act-main">${esc(t('act.endTurn'))}</span></button>
 
-            <div class="dock-quota-note">本回合出牌 <strong>${active.cardsPlayedThisTurn}/3</strong>（不耗 AP）</div>
+            <div class="dock-quota-note">${t('act.quota', { cur: active.cardsPlayedThisTurn })}</div>
           </section>
 
-          <!-- 4. 右側：微微扇形展開的當前玩家手牌（真實原圖 3:4，hover 浮起） -->
           <section class="dock-hand">
+            <div class="hand-detail-strip" id="hand-detail-strip">${handDetailHtml}</div>
             <div class="hand-strip ${isFanned ? 'is-fanned' : ''}">${handHtml}</div>
           </section>
         </footer>
@@ -2437,6 +2461,24 @@ const GameUI = (() => {
   }
 
   function bindGameEvents(state) {
+    bindLangSwitchers(appEl);
+
+    // 手牌懸停／聚焦即時更新手牌詳情列（多語純文字效果說明）
+    const handDetailEl = document.getElementById('hand-detail-strip');
+    if (handDetailEl) {
+      appEl.querySelectorAll('.hand-card-slot[data-hand-card-id]').forEach((slot) => {
+        const showDetail = () => {
+          const cid = slot.dataset.handCardId;
+          const def = CARD_DEFS[cid];
+          if (!def) return;
+          uiState.hoveredHandCardId = cid;
+          handDetailEl.innerHTML = `<strong class="hand-detail-name">${esc(def.name)}</strong><span class="hand-detail-sep">·</span><span class="hand-detail-summary">${esc(def.summary)}</span>`;
+        };
+        slot.addEventListener('mouseenter', showDetail);
+        slot.addEventListener('focusin', showDetail);
+      });
+    }
+
     appEl.querySelectorAll('[data-loc-click]').forEach((el) => {
       el.addEventListener('click', (e) => {
         if (e.target.closest('[data-loc-zoom]')) return;
@@ -2493,7 +2535,6 @@ const GameUI = (() => {
       });
     }
 
-    // 按住秘密查看身分（鬆手立刻翻回牌背）
     const active = GameEngine.getActivePlayer();
     const holdBtn = document.getElementById('btn-hold-peek-id');
     const idFrame = document.getElementById('pb-id-card-frame');
@@ -2502,7 +2543,7 @@ const GameUI = (() => {
       const showReal = (e) => {
         e.preventDefault();
         const img = idFrame.querySelector('img');
-        if (img) img.src = roleDef.image;
+        if (img) img.src = typeof I18N !== 'undefined' ? I18N.resolveCardImage(roleDef.image) : roleDef.image;
         idFrame.classList.add('peeking');
         holdBtn.textContent = `🎭 ${roleDef.name}`;
       };
@@ -2510,14 +2551,14 @@ const GameUI = (() => {
         const img = idFrame.querySelector('img');
         if (img) img.src = CARD_IMAGES.cardBack;
         idFrame.classList.remove('peeking');
-        holdBtn.textContent = '按住秘密查看';
+        holdBtn.textContent = t('dock.idHoldPeek');
       };
       holdBtn.addEventListener('pointerdown', showReal);
       holdBtn.addEventListener('pointerup', hideReal);
       holdBtn.addEventListener('pointerleave', hideReal);
       holdBtn.addEventListener('pointercancel', hideReal);
     } else if (idFrame && active && active.isCaptain) {
-      idFrame.addEventListener('click', () => openLightbox(CARD_IMAGES.role_captain, '隊長角色卡'));
+      idFrame.addEventListener('click', () => openLightbox(CARD_IMAGES.role_captain, t('dock.idCapCard')));
     }
 
     appEl.querySelectorAll('[data-hand-zoom]').forEach((el) => {
@@ -2558,7 +2599,6 @@ const GameUI = (() => {
       diceWellEl.addEventListener('click', triggerCurrentRoll);
     }
 
-    // 核心行動面板按鈕連動
     const actMoveBtn = document.getElementById('btn-act-move');
     if (actMoveBtn) {
       actMoveBtn.addEventListener('click', () => {
@@ -2567,8 +2607,9 @@ const GameUI = (() => {
         if (targets.length === 1) {
           GameEngine.moveActivePlayer(targets[0]);
         } else if (targets.length > 1) {
+          const joiner = typeof I18N !== 'undefined' && I18N.getLocale() === 'en' ? ', ' : '、';
           pushActionToast(
-            `🚶 請直接點擊版圖上金框亮起的相鄰地點移動（可前往：${targets.map((id) => LOCATION_DEFS[id].shortName).join('、')}）`,
+            t('act.toastPickLoc', { targets: targets.map((id) => LOCATION_DEFS[id].shortName).join(joiner) }),
             'gold'
           );
         }
@@ -2587,18 +2628,16 @@ const GameUI = (() => {
     const actSubmitBtn = document.getElementById('btn-act-submit');
     if (actSubmitBtn) actSubmitBtn.addEventListener('click', () => openClueSubmitModal());
 
-    // AI 快轉本回合按鈕（版圖下緣內嵌入口）
     ['btn-ai-fast-forward', 'btn-ai-fast-forward-board'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) {
         el.addEventListener('click', () => {
-          pushActionToast('⏩ 已略過此 AI 動畫，快速完成本回合行動…', 'gold');
+          pushActionToast(t('act.toastFastForward'), 'gold');
           GameAI.fastForwardCurrentTurn();
         });
       }
     });
 
-    // 右上角獨立 BGM、環境底噪與總靜音開關
     const bgmBtn = document.getElementById('btn-toggle-bgm');
     if (bgmBtn) {
       bgmBtn.addEventListener('click', () => {
@@ -2652,7 +2691,7 @@ const GameUI = (() => {
     const restartBtn = document.getElementById('btn-restart-game');
     if (restartBtn) {
       restartBtn.addEventListener('click', () => {
-        if (confirm('確定要放棄目前進度並回到對戰設定面板嗎？')) {
+        if (confirm(t('top.restartConfirm'))) {
           GameAI.stop();
           stopTrayRollAnim();
           clearStageFlipTimer();
@@ -2669,6 +2708,7 @@ const GameUI = (() => {
           uiState.clueSubmitModal = false;
           uiState.secretPeek = null;
           uiState.rollCardDraft = null;
+          uiState.hoveredHandCardId = null;
           currentScreen = 'setup';
           GameEngine.resetState();
         }
@@ -3042,7 +3082,6 @@ const GameUI = (() => {
     modalRoot.innerHTML = '';
   }
 
-  // 非遮擋式 AI 擲骰輕量提示條（真人無可用支援牌時，不遮擋版圖、流暢呈現骰面）
   function renderAiRollCompactRibbon(state) {
     const roll = state.activeRoll;
     if (!roll) {
@@ -3057,19 +3096,20 @@ const GameUI = (() => {
         <div class="ai-roll-ribbon-head">
           <span class="ai-pulse-dot"></span>
           <strong>🤖 ${esc(roller.name)}</strong>
-          <span>於【${esc(locDef.shortName)}】${roll.kind === 'altar' ? '祭壇 4D6' : '搜證 3D6'}</span>
+          <span>${esc(locDef.shortName)} · ${roll.kind === 'altar' ? '4D6' : '3D6'}</span>
         </div>
         <div class="ai-roll-ribbon-dice">
           ${roll.dice.map((d) => `<span class="mini-die-chip">${d}</span>`).join('')}
           <span class="ai-roll-sum">${
-            ev.jackpotAutoPass ? '✨ 王炸！3 個 6 · 直接通過檢定' : `${ev.totalSum} ${ev.pass ? '✅ 過關' : '❌ 未達'}`
+            ev.jackpotAutoPass
+              ? esc(t('roll.jackpotHeadline'))
+              : `${ev.totalSum} ${ev.pass ? t('roll.aiRibbonPass') : t('roll.aiRibbonFail')}`
           }</span>
         </div>
       </div>
     `;
   }
 
-  // 非遮擋式側上方精簡提示框：僅在真人玩家手握【幫助卡牌・臨場支援】時短暫詢問是否插隊支援 AI 擲骰
   function renderAiSupportFloat(state) {
     const roll = state.activeRoll;
     if (!roll) {
@@ -3101,9 +3141,9 @@ const GameUI = (() => {
     const selectedDieIdx = draft && draft.selectedDice && draft.selectedDice[0] != null ? draft.selectedDice[0] : 0;
 
     aiSupportRoot.innerHTML = `
-      <aside class="ai-support-float-card" role="region" aria-label="臨場支援插隊提示">
+      <aside class="ai-support-float-card" role="region" aria-label="${esc(t('roll.aiSupKicker'))}">
         <div class="ai-sup-head">
-          <span class="ai-sup-kicker">⚡ 可插隊支援 AI 擲骰</span>
+          <span class="ai-sup-kicker">${esc(t('roll.aiSupKicker'))}</span>
           <span class="ai-sup-loc">${esc(roller.name)}・${esc(locDef.shortName)}</span>
         </div>
 
@@ -3115,21 +3155,20 @@ const GameUI = (() => {
               type="button"
               class="ai-sup-die ${selectedDieIdx === idx ? 'selected' : ''}"
               data-aisup-die="${idx}"
-              title="點選此骰可重擲"
             >${val}<small>#${idx + 1}</small></button>
           `
             )
             .join('')}
           <div class="ai-sup-verdict ${ev.pass ? 'pass' : 'fail'}">
             <strong>${ev.jackpotAutoPass ? '6-6-6' : ev.totalSum}</strong>
-            <span>${ev.jackpotAutoPass ? '✨ 王炸通過' : ev.pass ? '✅ 達標' : '❌ 未達'}</span>
+            <span>${ev.jackpotAutoPass ? esc(t('roll.aiSupJackpot')) : ev.pass ? esc(t('roll.aiSupPass')) : esc(t('roll.aiSupFail'))}</span>
           </div>
         </div>
 
         <div class="ai-sup-cond">${esc(ev.conditionText)}</div>
 
         <div class="ai-sup-owner-row">
-          <span>持牌支援者：</span>
+          <span>${esc(t('roll.aiSupHolder'))}</span>
           ${
             supportOptions.length > 1
               ? supportOptions
@@ -3144,18 +3183,18 @@ const GameUI = (() => {
                 `
                   )
                   .join('')
-              : `<strong style="color:${activeSup.owner.color};">${esc(activeSup.owner.name)}</strong>（臨場支援）`
+              : `<strong style="color:${activeSup.owner.color};">${esc(activeSup.owner.name)}</strong> (${esc(CARD_DEFS.help_support.name)})`
           }
         </div>
 
         <div class="ai-sup-actions">
-          <button type="button" class="btn-gold btn-sm" id="btn-aisup-plus2">總和 +2</button>
-          <button type="button" class="btn-crimson btn-sm" id="btn-aisup-minus2">總和 -2</button>
-          <button type="button" class="btn-gold btn-sm" id="btn-aisup-reroll">重擲 #${selectedDieIdx + 1}</button>
+          <button type="button" class="btn-gold btn-sm" id="btn-aisup-plus2">${esc(t('roll.aiSupPlus2'))}</button>
+          <button type="button" class="btn-crimson btn-sm" id="btn-aisup-minus2">${esc(t('roll.aiSupMinus2'))}</button>
+          <button type="button" class="btn-gold btn-sm" id="btn-aisup-reroll">${esc(t('roll.aiSupReroll', { n: selectedDieIdx + 1 }))}</button>
         </div>
 
         <button type="button" class="btn-ghost btn-sm ai-sup-skip-btn" id="btn-aisup-skip">
-          略過不支援，讓 AI 繼續 →
+          ${esc(t('roll.aiSupSkip'))}
         </button>
       </aside>
     `;
@@ -3189,7 +3228,6 @@ const GameUI = (() => {
       const ok = GameEngine.applyRollCard(activeSup.owner.id, activeSup.card.uid, payload);
       if (ok) uiState.rollCardDraft = null;
     };
-
     document.getElementById('btn-aisup-plus2').addEventListener('click', () => applySup({ mode: 'plus2' }));
     document.getElementById('btn-aisup-minus2').addEventListener('click', () => applySup({ mode: 'minus2' }));
     document.getElementById('btn-aisup-reroll').addEventListener('click', () => applySup({ mode: 'reroll', dieIndex: selectedDieIdx }));
@@ -3210,8 +3248,8 @@ const GameUI = (() => {
       <div class="modal-backdrop">
         <div class="modal-box" style="max-width:740px;">
           <div class="modal-header">
-            <h2 class="modal-title">🃏 棄牌堆一覽（共 ${cards.length} 張，由最新排列）</h2>
-            <button type="button" class="btn-ghost btn-sm" id="btn-close-discards-top">✕ 關閉</button>
+            <h2 class="modal-title">${esc(t('modal.discardTitle', { n: cards.length }))}</h2>
+            <button type="button" class="btn-ghost btn-sm" id="btn-close-discards-top">${esc(t('codex.close'))}</button>
           </div>
           <div class="card-choice-row" style="justify-content:flex-start;">
             ${cards
@@ -3229,7 +3267,7 @@ const GameUI = (() => {
               .join('')}
           </div>
           <div class="modal-footer">
-            <button type="button" class="btn-gold" id="btn-close-discards">關閉</button>
+            <button type="button" class="btn-gold" id="btn-close-discards">${esc(t('modal.close'))}</button>
           </div>
         </div>
       </div>
@@ -3250,23 +3288,23 @@ const GameUI = (() => {
 
   function renderTurnHandoffModal(state, m) {
     const nextP = GameEngine.getPlayer(m.nextPlayerId);
+    const fullNextName = `${nextP.isCaptain ? '👑 ' : ''}${esc(nextP.name)}`;
     modalRoot.innerHTML = `
       <div class="modal-backdrop">
         <div class="modal-box" style="max-width:440px;text-align:center;">
           <div class="modal-header" style="justify-content:center;">
-            <h2 class="modal-title">本機輪流交接</h2>
+            <h2 class="modal-title">${esc(t('modal.handoffTitle'))}</h2>
           </div>
           <div style="display:flex;flex-direction:column;align-items:center;gap:14px;">
             <div class="card-frame" style="width:130px;">
-              ${cardImgHtml(CARD_IMAGES.cardBack, '手牌保護')}
+              ${cardImgHtml(CARD_IMAGES.cardBack, t('modal.handoffTitle'))}
             </div>
             <p style="margin:0;color:var(--parchment-dim);">
-              目前手牌已自動遮蔽。<br/>
-              請將裝置交給 <strong style="color:${nextP.color};font-size:16px;">${nextP.isCaptain ? '👑 ' : ''}${esc(nextP.name)}</strong>。
+              ${t('modal.handoffDesc', { color: nextP.color, name: fullNextName })}
             </p>
           </div>
           <div class="modal-footer" style="justify-content:center;">
-            <button type="button" class="btn-gold" id="btn-confirm-handoff">我是 ${esc(nextP.name)}・展開手牌開始回合</button>
+            <button type="button" class="btn-gold" id="btn-confirm-handoff">${esc(t('modal.handoffBtn', { name: nextP.name }))}</button>
           </div>
         </div>
       </div>
@@ -3274,9 +3312,6 @@ const GameUI = (() => {
     document.getElementById('btn-confirm-handoff').addEventListener('click', () => GameEngine.confirmTurnHandoff());
   }
 
-  // ================================
-  // video_1 模組：隊友線索索取要求（深色做舊羊皮紙通知框＋接受／拒絕）
-  // ================================
   function renderClueRequestModal(state) {
     const reqObj = state.clueRequest;
     if (!reqObj || !reqObj.currentDonor) {
@@ -3297,14 +3332,14 @@ const GameUI = (() => {
 
     modalRoot.innerHTML = `
       <div class="modal-backdrop clue-req-backdrop">
-        <div class="parchment-request-box" role="dialog" aria-modal="true" aria-label="隊友線索索取要求">
+        <div class="parchment-request-box" role="dialog" aria-modal="true" aria-label="${esc(t('clue.reqTitle'))}">
           <span class="parch-pin tl" aria-hidden="true">◆</span>
           <span class="parch-pin tr" aria-hidden="true">◆</span>
           <span class="parch-pin bl" aria-hidden="true">◆</span>
           <span class="parch-pin br" aria-hidden="true">◆</span>
 
           <div class="parch-req-header">
-            <h2>隊友線索 索取要求</h2>
+            <h2>${esc(t('clue.reqTitle'))}</h2>
             <div class="parch-divider" aria-hidden="true"></div>
           </div>
 
@@ -3315,16 +3350,16 @@ const GameUI = (() => {
 
           <div class="parch-req-body">
             <p class="parch-req-question">
-              隊友尋求 <strong>${askAmt}</strong> 個線索以推進任務，<br/>是否提供？
+              ${t('clue.reqQuestion', { amt: askAmt })}
             </p>
             <div class="parch-req-meta">
-              <span>發起者：<strong>${esc(initiator.name)}</strong></span>
-              <span>｜</span>
-              <span>請求對象：<strong>${isAiDonor ? '🤖 ' : ''}${esc(donor.name)}</strong>（持有 ${donor.clues} 索）</span>
+              <span>${t('clue.reqInitiator', { name: esc(initiator.name) })}</span>
+              <span>|</span>
+              <span>${t('clue.reqDonor', { name: `${isAiDonor ? '🤖 ' : ''}${esc(donor.name)}`, clues: donor.clues })}</span>
             </div>
             ${
               totalAsked > 1
-                ? `<div class="parch-req-step">第 ${currentStep} / ${totalAsked} 位隊友確認</div>`
+                ? `<div class="parch-req-step">${esc(t('clue.reqStep', { cur: currentStep, total: totalAsked }))}</div>`
                 : ''
             }
           </div>
@@ -3334,16 +3369,16 @@ const GameUI = (() => {
               ? `
                 <div class="parch-ai-wait">
                   <span class="ai-pulse-dot"></span>
-                  <span>「${esc(donor.name)}」正依據自身立場評估是否交出線索…</span>
+                  <span>${esc(t('clue.reqAiWait', { name: donor.name }))}</span>
                 </div>
                 <div class="parch-req-actions single">
-                  <button type="button" class="btn-parchment-decline" id="btn-clue-req-cancel">取消請求</button>
+                  <button type="button" class="btn-parchment-decline" id="btn-clue-req-cancel">${esc(t('clue.cancel'))}</button>
                 </div>
               `
               : `
                 <div class="parch-req-actions">
-                  <button type="button" class="btn-parchment-accept" id="btn-clue-req-accept">接受</button>
-                  <button type="button" class="btn-parchment-decline" id="btn-clue-req-decline">拒絕</button>
+                  <button type="button" class="btn-parchment-accept" id="btn-clue-req-accept">${esc(t('clue.accept'))}</button>
+                  <button type="button" class="btn-parchment-decline" id="btn-clue-req-decline">${esc(t('clue.decline'))}</button>
                 </div>
               `
           }
@@ -3355,7 +3390,6 @@ const GameUI = (() => {
     if (acceptBtn) {
       acceptBtn.addEventListener('click', () => {
         SoundFX.playClueAccept();
-        // 立刻移除遮罩再觸發引擎與飛行動畫，確保絕不殘留黑屏
         modalRoot.innerHTML = '';
         GameEngine.respondClueRequest(true);
       });
@@ -3380,9 +3414,6 @@ const GameUI = (() => {
     }
   }
 
-  // ================================
-  // video_2 模組：故事卡／階段卡／結局卡 3D 翻牌轉場（rotateY＋柔霧暗角＋金光粒子＋嚴格防黑屏清理）
-  // ================================
   function mount3DStoryFlipModal({
     flipKey,
     kicker,
@@ -3414,9 +3445,9 @@ const GameUI = (() => {
             <div class="flip-gold-aura ${tone === 'crimson' ? 'crimson' : ''}" aria-hidden="true"></div>
             <div class="flip-sparks-ring" aria-hidden="true">${sparksHtml}</div>
 
-            <div class="story-flip-card ${alreadyFlipped ? 'is-flipped' : ''}" id="story-flip-card" title="點擊翻開或放大檢視原圖">
+            <div class="story-flip-card ${alreadyFlipped ? 'is-flipped' : ''}" id="story-flip-card">
               <div class="flip-face flip-back card-frame">
-                ${cardImgHtml(CARD_IMAGES.cardBack, '故事卡卡背')}
+                ${cardImgHtml(CARD_IMAGES.cardBack, t('dock.idBackCard'))}
               </div>
               <div class="flip-face flip-front card-frame">
                 ${cardImgHtml(frontSrc, frontAlt)}
@@ -3432,8 +3463,8 @@ const GameUI = (() => {
               <button type="button" class="btn-gold story-continue-btn" id="btn-story-continue">
                 ${esc(buttonLabel)}
               </button>
-              <button type="button" class="btn-ghost btn-sm" id="btn-story-zoom" title="放大閱讀完整原圖">
-                🔍 放大原圖
+              <button type="button" class="btn-ghost btn-sm" id="btn-story-zoom">
+                ${esc(t('modal.zoomArt'))}
               </button>
             </div>
           </div>
@@ -3480,7 +3511,6 @@ const GameUI = (() => {
       contBtn.addEventListener('click', () => {
         clearStageFlipTimer();
         SoundFX.playSoftClick();
-        // 立刻移除模糊遮罩與 pointer-events，徹底杜絕任何黑屏殘留
         modalRoot.innerHTML = '';
         onContinue();
       });
@@ -3495,39 +3525,22 @@ const GameUI = (() => {
       SoundFX.playStageTransition();
     }
 
-    const stageHeadline =
-      m.stage === 1
-        ? '✦ 第一章・故事啟程 ✦'
-        : m.stage === 2
-        ? '✦ 第二章・信仰的裂痕 ✦'
-        : '✦ 第三章・瘋癲的奉獻典禮 ✦';
-
-    let conciseCallout = def.shortObjective(state.players.length);
-    if (m.stage === 2 && state.players.length > 1) {
-      conciseCallout = `除隊長外所有玩家已秘密抽取【身分辨認卡】！全隊須累積 ${state.players.length * 2} 個線索並前往【聖心市立醫院】獻上以推進階段三。`;
-    } else if (m.stage === 3) {
-      conciseCallout = '前往【村郊祭壇】，花費 1 AP 並消耗 2 線索擲 4D6（至少 3 粒數字相同）阻止典禮以達成結局 1！';
-    }
-
     mount3DStoryFlipModal({
       flipKey: `stage-${m.stage}-${state.round}`,
-      kicker: stageHeadline,
+      kicker: def.kicker || t('map.stageTag', { n: m.stage }),
       title: def.name,
-      objective: conciseCallout,
+      objective: def.shortObjective(state.players.length),
       frontSrc: def.image,
       frontAlt: def.name,
-      buttonLabel: '繼續調查',
+      buttonLabel: t('modal.continue'),
       tone: 'gold',
       onContinue: () => GameEngine.dismissStageModal(),
     });
   }
 
-  // 弱點牌展示已獨立抽離至 #weakness-root（syncWeaknessRevealUI）與 #weakness-observer-root（showWeaknessObserverNotice）
-
   function renderErgotDiscardModal(state, m) {
     const p = GameEngine.getPlayer(m.playerIds[0]);
     if (p.isAI) {
-      // AI 棄牌不跳出置中阻擋彈窗，由引擎與 Toast 流暢呈現
       modalRoot.innerHTML = '';
       return;
     }
@@ -3535,10 +3548,10 @@ const GameUI = (() => {
       <div class="modal-backdrop">
         <div class="modal-box">
           <div class="modal-header">
-            <h2 class="modal-title crimson">🌾 弱點・麥角與夢魔：請選擇棄牌</h2>
+            <h2 class="modal-title crimson">${esc(t('modal.ergotTitle'))}</h2>
           </div>
           <p style="margin:0;color:var(--parchment-dim);">
-            請 <strong style="color:${p.color};">${esc(p.name)}</strong> 選擇 1 張手牌棄入棄牌堆：
+            ${t('modal.ergotDesc', { color: p.color, name: esc(p.name) })}
           </p>
           <div class="card-choice-row">
             ${p.hand
@@ -3549,7 +3562,7 @@ const GameUI = (() => {
                     <div class="card-frame" data-zoom-src="${esc(def.image)}" data-zoom-title="${esc(def.name)}">
                       ${cardImgHtml(def.image, def.name)}
                     </div>
-                    <button type="button" class="btn-crimson btn-sm" style="width:100%;" data-ergot-pick="${esc(c.uid)}">棄掉此牌</button>
+                    <button type="button" class="btn-crimson btn-sm" style="width:100%;" data-ergot-pick="${esc(c.uid)}">${esc(t('modal.ergotBtn'))}</button>
                   </div>
                 `;
               })
@@ -3576,10 +3589,10 @@ const GameUI = (() => {
       <div class="modal-backdrop">
         <div class="modal-box" style="max-width:560px;">
           <div class="modal-header">
-            <h2 class="modal-title">🗝️ 河畔旅店秘密閣樓：檢視牌庫頂</h2>
+            <h2 class="modal-title">${esc(t('modal.innTitle'))}</h2>
           </div>
           <p style="margin:0;color:var(--parchment-dim);">
-            「${esc(p.name)}」搜證成功！請選擇 <strong>1 張保留</strong>（其餘棄掉；若保留弱點卡將立即生效）：
+            ${t('modal.innDesc', { name: esc(p.name) })}
           </p>
           <div class="card-choice-row">
             ${m.cards
@@ -3590,7 +3603,7 @@ const GameUI = (() => {
                     <div class="card-frame" data-zoom-src="${esc(def.image)}" data-zoom-title="${esc(def.name)}">
                       ${cardImgHtml(def.image, def.name)}
                     </div>
-                    <button type="button" class="btn-gold" style="width:100%;" data-inn-keep="${esc(c.uid)}">保留【${esc(def.name)}】</button>
+                    <button type="button" class="btn-gold" style="width:100%;" data-inn-keep="${esc(c.uid)}">${esc(t('modal.innKeep', { card: def.name }))}</button>
                   </div>
                 `;
               })
@@ -3618,25 +3631,25 @@ const GameUI = (() => {
       <div class="modal-backdrop">
         <div class="modal-box" style="max-width:520px;">
           <div class="modal-header">
-            <h2 class="modal-title">🏛️ 鎮公所與電報室：分配治療</h2>
-            <span class="stat-chip">剩餘 <strong>${m.remaining}</strong> 點</span>
+            <h2 class="modal-title">${esc(t('modal.thTitle'))}</h2>
+            <span class="stat-chip">${t('modal.thRemain', { n: m.remaining })}</span>
           </div>
           <p style="margin:0;color:var(--parchment-dim);">
-            請選擇要治療的隊友（可分配給不同地點的隊友；若目標與隊長同地，依規則改由隊長獲得治療）：
+            ${esc(t('modal.thDesc'))}
           </p>
           <div class="choice-grid">
             ${living
               .map(
-                (t) => `
-              <button type="button" class="btn-gold" data-th-heal="${t.id}">
-                💚 ${t.isCaptain ? '👑' : ''}${t.isAI ? '🤖' : ''}${esc(t.name)}（HP ${t.hp}/${t.maxHp}・${esc(LOCATION_DEFS[t.location].shortName)}）
+                (target) => `
+              <button type="button" class="btn-gold" data-th-heal="${target.id}">
+                💚 ${target.isCaptain ? '👑' : ''}${target.isAI ? '🤖' : ''}${esc(target.name)} (HP ${target.hp}/${target.maxHp} · ${esc(LOCATION_DEFS[target.location].shortName)})
               </button>
             `
               )
               .join('')}
           </div>
           <div class="modal-footer">
-            <button type="button" class="btn-ghost" id="btn-skip-th-heal">放棄剩餘治療</button>
+            <button type="button" class="btn-ghost" id="btn-skip-th-heal">${esc(t('modal.thSkip'))}</button>
           </div>
         </div>
       </div>
@@ -3657,14 +3670,14 @@ const GameUI = (() => {
       <div class="modal-backdrop">
         <div class="modal-box" style="max-width:480px;">
           <div class="modal-header">
-            <h2 class="modal-title">🔔 鐘樓與地下聖堂：搜證獎勵</h2>
+            <h2 class="modal-title">${esc(t('modal.btTitle'))}</h2>
           </div>
           <p style="margin:0;color:var(--parchment-dim);">
-            「${esc(p.name)}」已獲得 1 個線索，請從以下兩項額外獎勵中擇一：
+            ${esc(t('modal.btDesc', { name: p.name }))}
           </p>
           <div class="choice-grid" style="flex-direction:column;">
-            <button type="button" class="btn-gold" id="btn-bt-move">🏃 本回合移動不消耗 AP</button>
-            <button type="button" class="btn-gold" id="btn-bt-heal">💚 治療 1 點傷害（與隊長同地改由隊長承受治療）</button>
+            <button type="button" class="btn-gold" id="btn-bt-move">${esc(t('modal.btMove'))}</button>
+            <button type="button" class="btn-gold" id="btn-bt-heal">${esc(t('modal.btHeal'))}</button>
           </div>
         </div>
       </div>
@@ -3679,15 +3692,16 @@ const GameUI = (() => {
       modalRoot.innerHTML = '';
       return;
     }
+    const reasonText = m.reason && typeof I18N !== 'undefined' ? I18N.translatePhrase(m.reason) : m.reason;
     modalRoot.innerHTML = `
       <div class="modal-backdrop">
         <div class="modal-box">
           <div class="modal-header">
-            <h2 class="modal-title">🃏 ${m.reason ? esc(m.reason) : '結束階段：手牌超過上限'}</h2>
-            <span class="stat-chip">尚須棄掉 <strong>${m.required}</strong> 張</span>
+            <h2 class="modal-title">🃏 ${reasonText ? esc(reasonText) : esc(t('modal.excessTitle'))}</h2>
+            <span class="stat-chip">${t('modal.excessRemain', { n: m.required })}</span>
           </div>
           <p style="margin:0;color:var(--parchment-dim);">
-            請「${esc(p.name)}」選擇要棄入棄牌堆的手牌（目前手牌 ${p.hand.length} / 上限 ${GameEngine.getHandLimit(p)}）：
+            ${esc(t('modal.excessDesc', { name: p.name, cur: p.hand.length, max: GameEngine.getHandLimit(p) }))}
           </p>
           <div class="card-choice-row">
             ${p.hand
@@ -3698,7 +3712,7 @@ const GameUI = (() => {
                     <div class="card-frame" data-zoom-src="${esc(def.image)}" data-zoom-title="${esc(def.name)}">
                       ${cardImgHtml(def.image, def.name)}
                     </div>
-                    <button type="button" class="btn-crimson btn-sm" style="width:100%;" data-excess-discard="${esc(c.uid)}">棄掉</button>
+                    <button type="button" class="btn-crimson btn-sm" style="width:100%;" data-excess-discard="${esc(c.uid)}">${esc(t('modal.excessBtn'))}</button>
                   </div>
                 `;
               })
@@ -3747,7 +3761,7 @@ const GameUI = (() => {
       .map((val, idx) => {
         const isSel = draft && draft.selectedDice.includes(idx);
         return `
-          <div class="die-tile ${isSel ? 'selected' : ''}" data-select-die="${idx}" title="第 ${idx + 1} 粒骰子">
+          <div class="die-tile ${isSel ? 'selected' : ''}" data-select-die="${idx}" title="#${idx + 1}">
             <span>${val}</span>
             <small>#${idx + 1}</small>
           </div>
@@ -3763,15 +3777,15 @@ const GameUI = (() => {
         const chosen = draft.selectedDice[0];
         draftPanelHtml = `
           <div class="roll-subpanel">
-            <div><strong>【${esc(def.name)}】</strong>請先點選上方 <strong>1 粒骰子</strong>，再決定 +1 或 -1：</div>
+            <div>${t('roll.draftIntuition', { name: esc(def.name) })}</div>
             <div class="choice-grid">
               <button type="button" class="btn-gold" id="btn-roll-int-minus" ${chosen == null ? 'disabled' : ''}>
-                -1（${chosen != null ? `${roll.dice[chosen]} → ${roll.dice[chosen] === 1 ? 6 : roll.dice[chosen] - 1}` : '請選骰'}）
+                -1 (${chosen != null ? `${roll.dice[chosen]} → ${roll.dice[chosen] === 1 ? 6 : roll.dice[chosen] - 1}` : esc(t('roll.draftPickDie'))})
               </button>
               <button type="button" class="btn-gold" id="btn-roll-int-plus" ${chosen == null ? 'disabled' : ''}>
-                +1（${chosen != null ? `${roll.dice[chosen]} → ${roll.dice[chosen] === 6 ? 1 : roll.dice[chosen] + 1}` : '請選骰'}）
+                +1 (${chosen != null ? `${roll.dice[chosen]} → ${roll.dice[chosen] === 6 ? 1 : roll.dice[chosen] + 1}` : esc(t('roll.draftPickDie'))})
               </button>
-              <button type="button" class="btn-ghost" id="btn-roll-draft-cancel">取消</button>
+              <button type="button" class="btn-ghost" id="btn-roll-draft-cancel">${esc(t('roll.cancelDraft'))}</button>
             </div>
           </div>
         `;
@@ -3779,10 +3793,10 @@ const GameUI = (() => {
         const ready = draft.selectedDice.length === 2;
         draftPanelHtml = `
           <div class="roll-subpanel">
-            <div><strong>【${esc(def.name)}】</strong>請點選上方 <strong>2 粒不同骰子</strong>（已選 ${draft.selectedDice.length}/2），各 +1 點（上限 6）：</div>
+            <div>${t('roll.draftDouble', { name: esc(def.name) })}</div>
             <div class="choice-grid">
-              <button type="button" class="btn-gold" id="btn-roll-double-apply" ${ready ? '' : 'disabled'}>確認 2 粒骰子各 +1</button>
-              <button type="button" class="btn-ghost" id="btn-roll-draft-cancel">取消</button>
+              <button type="button" class="btn-gold" id="btn-roll-double-apply" ${ready ? '' : 'disabled'}>${esc(t('roll.draftDoubleBtn', { n: draft.selectedDice.length }))}</button>
+              <button type="button" class="btn-ghost" id="btn-roll-draft-cancel">${esc(t('roll.cancelDraft'))}</button>
             </div>
           </div>
         `;
@@ -3790,23 +3804,23 @@ const GameUI = (() => {
         const chosen = draft.selectedDice[0];
         draftPanelHtml = `
           <div class="roll-subpanel">
-            <div><strong>【${esc(def.name)}】</strong>請點選上方 <strong>1 粒骰子</strong>，選擇重擲或翻至相對面：</div>
+            <div>${t('roll.draftFlip', { name: esc(def.name) })}</div>
             <div class="choice-grid">
               <button type="button" class="btn-gold" id="btn-roll-flip-opp" ${chosen == null ? 'disabled' : ''}>
-                翻至相對面（${chosen != null ? `${roll.dice[chosen]} → ${7 - roll.dice[chosen]}` : '請選骰'}）
+                ${chosen != null ? esc(t('roll.draftFlipOpp', { from: roll.dice[chosen], to: 7 - roll.dice[chosen] })) : esc(t('roll.draftPickDie'))}
               </button>
-              <button type="button" class="btn-gold" id="btn-roll-flip-reroll" ${chosen == null ? 'disabled' : ''}>重擲該粒骰子</button>
-              <button type="button" class="btn-ghost" id="btn-roll-draft-cancel">取消</button>
+              <button type="button" class="btn-gold" id="btn-roll-flip-reroll" ${chosen == null ? 'disabled' : ''}>${esc(t('roll.draftFlipReroll'))}</button>
+              <button type="button" class="btn-ghost" id="btn-roll-draft-cancel">${esc(t('roll.cancelDraft'))}</button>
             </div>
           </div>
         `;
       } else if (draft.cardId === 'dice_allin') {
         draftPanelHtml = `
           <div class="roll-subpanel">
-            <div><strong>【${esc(def.name)}】</strong>承受 1 點傷害（同地由隊長承受），使所有骰子各 +1（上限 6）！</div>
+            <div>${t('roll.draftAllin', { name: esc(def.name) })}</div>
             <div class="choice-grid">
-              <button type="button" class="btn-crimson" id="btn-roll-allin-apply">承受 1 傷並全骰 +1</button>
-              <button type="button" class="btn-ghost" id="btn-roll-draft-cancel">取消</button>
+              <button type="button" class="btn-crimson" id="btn-roll-allin-apply">${esc(t('roll.draftAllinBtn'))}</button>
+              <button type="button" class="btn-ghost" id="btn-roll-draft-cancel">${esc(t('roll.cancelDraft'))}</button>
             </div>
           </div>
         `;
@@ -3814,14 +3828,14 @@ const GameUI = (() => {
         const chosen = draft.selectedDice[0];
         draftPanelHtml = `
           <div class="roll-subpanel">
-            <div><strong>${esc(owner.name)}【${esc(def.name)}】</strong>選擇對本次擲骰施加的效果（重擲需先點選 1 粒骰子）：</div>
+            <div>${t('roll.draftSupport', { name: esc(def.name), owner: esc(owner.name) })}</div>
             <div class="choice-grid">
-              <button type="button" class="btn-gold" id="btn-roll-sup-plus2">本次總和 +2</button>
-              <button type="button" class="btn-crimson" id="btn-roll-sup-minus2">本次總和 -2</button>
+              <button type="button" class="btn-gold" id="btn-roll-sup-plus2">${esc(t('roll.draftSupPlus2'))}</button>
+              <button type="button" class="btn-crimson" id="btn-roll-sup-minus2">${esc(t('roll.draftSupMinus2'))}</button>
               <button type="button" class="btn-gold" id="btn-roll-sup-reroll" ${chosen == null ? 'disabled' : ''}>
-                重擲選取的骰子（${chosen != null ? `#${chosen + 1}` : '請先點上方骰子'}）
+                ${chosen != null ? esc(t('roll.draftSupReroll', { n: chosen + 1 })) : esc(t('roll.draftSupPick'))}
               </button>
-              <button type="button" class="btn-ghost" id="btn-roll-draft-cancel">取消</button>
+              <button type="button" class="btn-ghost" id="btn-roll-draft-cancel">${esc(t('roll.cancelDraft'))}</button>
             </div>
           </div>
         `;
@@ -3830,9 +3844,7 @@ const GameUI = (() => {
 
     const cardsStripHtml =
       usableCards.length === 0
-        ? `<div style="font-size:12.5px;color:var(--parchment-dim);">${
-            roller.isAI ? '🤖 AI 正在決定是否使用骰子調整卡並結算…' : '目前無可打出的骰子調整卡或隊友臨場支援卡。'
-          }</div>`
+        ? `<div style="font-size:12.5px;color:var(--parchment-dim);">${esc(t('roll.noCards'))}</div>`
         : `<div class="roll-cards-strip">
             ${usableCards
               .map(({ owner, card, isSelf }) => {
@@ -3846,7 +3858,7 @@ const GameUI = (() => {
                       data-roll-owner="${owner.id}"
                       data-zoom-src="${esc(def.image)}"
                       data-zoom-title="${esc(def.name)}"
-                      title="左鍵選用，右鍵放大檢視"
+                      title="${esc(def.name)} — ${esc(def.summary)}"
                     >
                       ${cardImgHtml(def.image, def.name)}
                     </div>
@@ -3857,7 +3869,7 @@ const GameUI = (() => {
                       data-roll-pick-card="${esc(card.uid)}"
                       data-roll-owner="${owner.id}"
                     >
-                      ${isSelf ? '使用' : `${esc(owner.name)}支援`}
+                      ${isSelf ? esc(t('roll.btnUse')) : esc(t('roll.btnSupport', { name: owner.name }))}
                     </button>
                   </div>
                 `;
@@ -3867,13 +3879,17 @@ const GameUI = (() => {
 
     const isJackpotNow = ev.jackpot || roll.rawDice.filter((d) => d === 6).length >= 3;
     const rollToneCls = isJackpotNow ? 'is-jackpot' : ev.pass ? 'is-pass' : 'is-fail';
+    const rawBonusStr =
+      roll.sumBonus !== 0
+        ? t('roll.rawBonus', { raw: ev.rawSum, sign: roll.sumBonus > 0 ? '+' : '', bonus: roll.sumBonus })
+        : '';
 
     modalRoot.innerHTML = `
       <div class="modal-backdrop">
         <div class="modal-box roll-modal ${rollToneCls}">
           <div class="modal-header">
-            <h2 class="modal-title">${SVG_ICONS.dice} ${esc(locDef.name)}・${roll.kind === 'altar' ? '祭壇 4D6 檢定' : '3D6 搜證檢定'}</h2>
-            <span class="stat-chip">檢定者：<strong>${roller.isAI ? '🤖 ' : ''}${esc(roller.name)}</strong></span>
+            <h2 class="modal-title">${SVG_ICONS.dice} ${esc(locDef.name)} · ${esc(roll.kind === 'altar' ? t('roll.altarTitle') : t('roll.searchTitle'))}</h2>
+            <span class="stat-chip">${esc(t('roll.roller'))}<strong>${roller.isAI ? '🤖 ' : ''}${esc(roller.name)}</strong></span>
           </div>
 
           <div class="dice-stage">
@@ -3883,19 +3899,23 @@ const GameUI = (() => {
               <div style="font-size:15px;font-weight:700;color:${ev.jackpotAutoPass ? 'var(--gold-bright)' : ev.pass ? '#bfe3ca' : '#f2b7be'};">
                 ${
                   ev.jackpotAutoPass
-                    ? '✨ 王炸！3 個 6 · 直接通過檢定'
-                    : `目前總和：${ev.totalSum}${roll.sumBonus !== 0 ? `（骰面 ${ev.rawSum} ${roll.sumBonus > 0 ? '+' : ''}${roll.sumBonus}）` : ''} — ${
-                        ev.pass ? '✅ 達成檢定條件！' : '❌ 未達檢定條件'
-                      }`
+                    ? esc(t('roll.jackpotHeadline'))
+                    : esc(
+                        t('roll.sumVerdict', {
+                          total: ev.totalSum,
+                          bonus: rawBonusStr,
+                          status: ev.pass ? t('roll.passText') : t('roll.failText'),
+                        })
+                      )
                 }
               </div>
               <div style="font-size:12.5px;color:var(--parchment-dim);margin-top:4px;">
-                條件：${esc(ev.conditionText)}
+                ${esc(t('roll.condLabel', { cond: ev.conditionText }))}
               </div>
               ${ev.bonusNote ? `<div style="font-size:12.5px;color:var(--gold-bright);margin-top:4px;">★ ${esc(ev.bonusNote)}</div>` : ''}
               ${
                 ev.jackpot || roll.rawDice.filter((d) => d === 6).length >= 3
-                  ? `<div style="font-size:13px;color:var(--gold-bright);font-weight:700;margin-top:5px;">✨ 王炸 6-6-6 生效！結算時額外直接獲 1 線索並抽 1 牌！</div>`
+                  ? `<div style="font-size:13px;color:var(--gold-bright);font-weight:700;margin-top:5px;">${esc(t('roll.jackpotBonusLine'))}</div>`
                   : ''
               }
             </div>
@@ -3903,7 +3923,7 @@ const GameUI = (() => {
             ${
               roll.modifiersLog.length > 0
                 ? `<div style="font-size:12px;color:var(--gold-bright);background:rgba(197,155,95,0.08);padding:8px 10px;border-radius:6px;">
-                    已套用調整：${roll.modifiersLog.map(esc).join(' ／ ')}
+                    ${esc(t('roll.appliedMods', { mods: roll.modifiersLog.map((m) => I18N.translatePhrase(m)).join(' / ') }))}
                   </div>`
                 : ''
             }
@@ -3914,8 +3934,8 @@ const GameUI = (() => {
               <div class="setup-section-label" style="margin-bottom:6px;">
                 ${
                   roller.isAI && usableCards.length > 0
-                    ? '你有【幫助卡牌・臨場支援】可介入本次 AI 擲骰（+2 / -2 / 重擲），或不介入讓 AI 自行結算：'
-                    : `是否打出骰子調整卡或隊友【臨場支援】？（本回合已主動出牌 ${roller.cardsPlayedThisTurn}/3）`
+                    ? esc(t('roll.aiIntervenePrompt'))
+                    : esc(t('roll.humanModPrompt', { used: roller.cardsPlayedThisTurn }))
                 }
               </div>
               ${cardsStripHtml}
@@ -3925,15 +3945,15 @@ const GameUI = (() => {
           <div class="modal-footer">
             ${
               roller.isAI
-                ? `<button type="button" class="btn-gold" id="btn-ai-continue-roll">不介入，讓 AI 決定並結算</button>`
+                ? `<button type="button" class="btn-gold" id="btn-ai-continue-roll">${esc(t('roll.btnAiContinue'))}</button>`
                 : `<button type="button" class="btn-gold" id="btn-resolve-roll">
-                    ${
+                    ${esc(
                       ev.jackpotAutoPass
-                        ? '確認最終結果（王炸直接通過）'
+                        ? t('roll.btnResolveJackpot')
                         : ev.pass
-                        ? '確認最終結果（成功結算）'
-                        : '確認最終結果（失敗結算）'
-                    }
+                        ? t('roll.btnResolvePass')
+                        : t('roll.btnResolveFail')
+                    )}
                   </button>`
             }
           </div>
@@ -4033,7 +4053,7 @@ const GameUI = (() => {
       <div class="modal-backdrop">
         <div class="modal-box" style="max-width:540px;">
           <div class="modal-header">
-            <h2 class="modal-title">🤝 使用【${esc(def.name)}】</h2>
+            <h2 class="modal-title">${esc(t('modal.targetTitle', { card: def.name }))}</h2>
           </div>
           <div class="modal-card-showcase" style="grid-template-columns:160px 1fr;">
             <div class="card-frame" data-zoom-src="${esc(def.image)}" data-zoom-title="${esc(def.name)}" id="tp-img">
@@ -4041,7 +4061,7 @@ const GameUI = (() => {
             </div>
             <div style="display:flex;flex-direction:column;gap:10px;">
               <p style="margin:0;color:var(--parchment-dim);font-size:13.5px;">${esc(def.summary)}</p>
-              <div style="font-size:12.5px;color:var(--gold);">選擇目標玩家：</div>
+              <div style="font-size:12.5px;color:var(--gold);">${esc(t('modal.targetPrompt'))}</div>
               <div class="choice-grid" style="flex-direction:column;">
                 ${living
                   .map((p) => {
@@ -4050,17 +4070,17 @@ const GameUI = (() => {
                       return `
                         <div style="display:flex;gap:6px;flex-wrap:wrap;">
                           <button type="button" class="btn-gold btn-sm" data-pick-target="${p.id}" data-extra="shield">
-                            🛡️ ${esc(p.name)}（施加弱點護盾）
+                            ${esc(t('modal.targetShield', { name: p.name }))}
                           </button>
                           <button type="button" class="btn-gold btn-sm" data-pick-target="${p.id}" data-extra="cleanse">
-                            ✨ ${esc(p.name)}（立刻解除負面限制）
+                            ${esc(t('modal.targetCleanse', { name: p.name }))}
                           </button>
                         </div>
                       `;
                     }
                     return `
                       <button type="button" class="btn-gold" data-pick-target="${p.id}">
-                        ${p.isCaptain ? '👑 ' : ''}${p.isAI ? '🤖 ' : ''}${esc(p.name)}（HP ${p.hp}/${p.maxHp}・${esc(LOCATION_DEFS[p.location].shortName)}）
+                        ${p.isCaptain ? '👑 ' : ''}${p.isAI ? '🤖 ' : ''}${esc(p.name)} (HP ${p.hp}/${p.maxHp} · ${esc(LOCATION_DEFS[p.location].shortName)})
                       </button>
                     `;
                   })
@@ -4069,7 +4089,7 @@ const GameUI = (() => {
             </div>
           </div>
           <div class="modal-footer">
-            <button type="button" class="btn-ghost" id="btn-cancel-tp">取消</button>
+            <button type="button" class="btn-ghost" id="btn-cancel-tp">${esc(t('modal.cancel'))}</button>
           </div>
         </div>
       </div>
@@ -4113,10 +4133,10 @@ const GameUI = (() => {
             <h2 class="modal-title">📜 ${esc(req.label)}</h2>
           </div>
           <p style="margin:0;color:var(--parchment-dim);font-size:13px;line-height:1.55;">
-            請分配各玩家上繳的線索數（合計須剛好為 <strong>${req.needed}</strong> 個）。
+            ${t('clue.submitDesc', { needed: req.needed })}
             ${
               asksOtherTeammates
-                ? '<br/><span style="color:var(--gold-bright);">✦ 若動用其他隊友線索，將逐一向該隊友送出「線索索取要求」，經對方同意才會扣除並飛入進度條。</span>'
+                ? `<br/><span style="color:var(--gold-bright);">${esc(t('clue.submitAskNote'))}</span>`
                 : ''
             }
           </p>
@@ -4128,9 +4148,9 @@ const GameUI = (() => {
                 return `
                   <div class="clue-contrib-row ${isDeclined ? 'is-declined' : ''}">
                     <span>
-                      ${p.isCaptain ? '👑 ' : ''}${p.isAI ? '🤖 ' : ''}${esc(p.name)}（持有 ${p.clues}）
-                      ${p.id === active.id ? '<small style="color:var(--gold-bright);">・發起者</small>' : ''}
-                      ${isDeclined ? '<small style="color:#f2b7be;">・本輪已拒絕</small>' : ''}
+                      ${p.isCaptain ? '👑 ' : ''}${p.isAI ? '🤖 ' : ''}${esc(p.name)}${esc(t('clue.held', { clues: p.clues }))}
+                      ${p.id === active.id ? `<small style="color:var(--gold-bright);">${esc(t('clue.initiatorTag'))}</small>` : ''}
+                      ${isDeclined ? `<small style="color:#f2b7be;">${esc(t('clue.declinedTag'))}</small>` : ''}
                     </span>
                     <div class="clue-stepper">
                       <button type="button" class="btn-sm" data-clue-step="${p.id}" data-delta="-1" ${val <= 0 || isDeclined ? 'disabled' : ''}>-</button>
@@ -4143,12 +4163,12 @@ const GameUI = (() => {
               .join('')}
           </div>
           <div style="text-align:right;font-size:13px;color:${currentSum === req.needed ? '#bfe3ca' : '#f2b7be'};">
-            目前已分配：<strong>${currentSum} / ${req.needed}</strong>
+            ${t('clue.allocated', { cur: currentSum, needed: req.needed })}
           </div>
           <div class="modal-footer">
-            <button type="button" class="btn-ghost" id="btn-cancel-clue">取消</button>
+            <button type="button" class="btn-ghost" id="btn-cancel-clue">${esc(t('modal.cancel'))}</button>
             <button type="button" class="btn-gold" id="btn-confirm-clue" ${currentSum === req.needed ? '' : 'disabled'}>
-              ${asksOtherTeammates ? '向隊友提出索取要求' : '確認獻上線索'}
+              ${esc(asksOtherTeammates ? t('clue.btnAskTeammates') : t('clue.btnConfirmSubmit'))}
             </button>
           </div>
         </div>
@@ -4191,24 +4211,24 @@ const GameUI = (() => {
         <div class="modal-backdrop">
           <div class="modal-box" style="max-width:460px;">
             <div class="modal-header">
-              <h2 class="modal-title">🎭 秘密查看身分</h2>
+              <h2 class="modal-title">${esc(t('modal.peekTitle'))}</h2>
             </div>
             <p style="margin:0;color:var(--parchment-dim);font-size:13px;">
-              請選擇要查看身分的真人玩家（AI 隊友的秘密身分將於遊戲結束時揭曉）：
+              ${esc(t('modal.peekDesc'))}
             </p>
             <div class="choice-grid" style="flex-direction:column;">
               ${viewablePlayers
                 .map(
                   (p) => `
                 <button type="button" class="btn-gold" data-peek-select="${p.id}">
-                  ${p.isCaptain ? '👑 ' : ''}${p.isAI ? '🤖 ' : ''}${esc(p.name)} ${p.isCaptain ? '（公開身分：隊長）' : state.identitiesDealt ? '（秘密身分辨認卡）' : '（階段二才抽身分）'}
+                  ${p.isCaptain ? '👑 ' : ''}${p.isAI ? '🤖 ' : ''}${esc(p.name)} ${esc(p.isCaptain ? t('modal.peekCapTag') : state.identitiesDealt ? t('modal.peekSecretTag') : t('modal.peekWaitTag'))}
                 </button>
               `
                 )
                 .join('')}
             </div>
             <div class="modal-footer">
-              <button type="button" class="btn-ghost" id="btn-close-peek">關閉</button>
+              <button type="button" class="btn-ghost" id="btn-close-peek">${esc(t('modal.close'))}</button>
             </div>
           </div>
         </div>
@@ -4231,20 +4251,19 @@ const GameUI = (() => {
         <div class="modal-backdrop">
           <div class="modal-box" style="max-width:430px;text-align:center;">
             <div class="modal-header" style="justify-content:center;">
-              <h2 class="modal-title">確認觀看身分</h2>
+              <h2 class="modal-title">${esc(t('modal.peekConfirmTitle'))}</h2>
             </div>
             <div style="display:flex;flex-direction:column;align-items:center;gap:14px;">
               <div class="card-frame" style="width:140px;">
-                ${cardImgHtml(CARD_IMAGES.cardBack, '身分卡背面')}
+                ${cardImgHtml(CARD_IMAGES.cardBack, t('dock.idBackCard'))}
               </div>
               <p style="margin:0;color:var(--parchment-dim);">
-                即將翻開 <strong style="color:${target.color};">${esc(target.name)}</strong> 的身分卡。<br/>
-                請確認周圍沒有其他玩家正在看螢幕！
+                ${t('modal.peekConfirmDesc', { color: target.color, name: esc(target.name) })}
               </p>
             </div>
             <div class="modal-footer" style="justify-content:center;">
-              <button type="button" class="btn-ghost" id="btn-back-peek">返回</button>
-              <button type="button" class="btn-gold" id="btn-reveal-peek">翻開我的身分卡</button>
+              <button type="button" class="btn-ghost" id="btn-back-peek">${esc(t('modal.back'))}</button>
+              <button type="button" class="btn-gold" id="btn-reveal-peek">${esc(t('modal.peekRevealBtn'))}</button>
             </div>
           </div>
         </div>
@@ -4268,7 +4287,7 @@ const GameUI = (() => {
       <div class="modal-backdrop">
         <div class="modal-box" style="max-width:580px;">
           <div class="modal-header">
-            <h2 class="modal-title">🎭 ${esc(target.name)} 的身分</h2>
+            <h2 class="modal-title">${esc(t('modal.peekOf', { name: target.name }))}</h2>
           </div>
           ${
             roleDef
@@ -4282,23 +4301,23 @@ const GameUI = (() => {
                     ${
                       target.roleId === 'role_chronicler'
                         ? `<div class="setup-meta-note">
-                            目前你持有 <strong>${target.clues}</strong> 個線索（本局逃離門檻：<strong>${chroniclerNeed}</strong> 個，需於第 3 階段抵達【村郊祭壇】並花費 1 AP）。
+                            ${t('modal.peekChroniclerNote', { clues: target.clues, need: chroniclerNeed })}
                           </div>`
                         : ''
                     }
                     ${
                       canEscapeNow
                         ? `<button type="button" class="btn-crimson" id="btn-chronicler-escape">
-                            🏃‍♂️ 消耗 1 AP 帶著 ${target.clues} 個線索獨自逃離！（揭露身分並達成個人勝利）
+                            ${esc(t('modal.peekEscapeBtn', { clues: target.clues }))}
                           </button>`
                         : ''
                     }
                   </div>
                 </div>`
-              : `<p style="margin:0;color:var(--parchment-dim);">尚未進入階段二，非隊長玩家將於抵達【聖堂樓閣】觸發階段二後自動秘密抽取身分辨認卡。</p>`
+              : `<p style="margin:0;color:var(--parchment-dim);">${esc(t('modal.peekNotYet'))}</p>`
           }
           <div class="modal-footer">
-            <button type="button" class="btn-gold" id="btn-hide-peek">蓋上身分卡並返回</button>
+            <button type="button" class="btn-gold" id="btn-hide-peek">${esc(t('modal.peekHideBtn'))}</button>
           </div>
         </div>
       </div>
@@ -4310,7 +4329,7 @@ const GameUI = (() => {
     const escBtn = document.getElementById('btn-chronicler-escape');
     if (escBtn) {
       escBtn.addEventListener('click', () => {
-        if (confirm('確定要立刻揭露【偏執的記錄者】身分，帶走手上全部線索並獨自逃離嗎？')) {
+        if (confirm(t('modal.peekEscapeConfirm'))) {
           uiState.secretPeek = null;
           GameEngine.executeChroniclerEscape();
         }
@@ -4441,11 +4460,11 @@ const GameUI = (() => {
     return `
       <div class="dossier-page-inner left-inner">
         <div class="dossier-page-frame" aria-hidden="true"></div>
-        <h2 class="dossier-left-title">30 秒速查 · 核心流程</h2>
+        <h2 class="dossier-left-title">${esc(t('manual.leftTitle'))}</h2>
 
         <div class="dossier-flow-stage">
           <div class="dossier-flow-node node-move">
-            <div class="dossier-step-label">1. 移動探索</div>
+            <div class="dossier-step-label">${esc(t('manual.step1'))}</div>
             <div class="dossier-move-art">
               ${investigatorSvg}
               <svg class="dossier-dash-arrow" viewBox="0 0 56 26" fill="none" aria-hidden="true">
@@ -4454,7 +4473,7 @@ const GameUI = (() => {
               </svg>
               <div class="dossier-token-col">
                 <span class="dossier-loc-token" aria-hidden="true"></span>
-                <span class="dossier-mini-cap">地點卡牌</span>
+                <span class="dossier-mini-cap">${esc(t('manual.locCardCap'))}</span>
               </div>
             </div>
           </div>
@@ -4465,13 +4484,13 @@ const GameUI = (() => {
           </svg>
 
           <div class="dossier-flow-node node-roll">
-            <div class="dossier-step-label">2. 擲骰檢定</div>
+            <div class="dossier-step-label">${esc(t('manual.step2'))}</div>
             <div class="dossier-roll-art">
               ${diceSvg}
               <span class="dossier-plus">+</span>
               <div class="dossier-adj-wrap">
                 ${adjCardSvg}
-                <span class="dossier-mini-cap">調整卡</span>
+                <span class="dossier-mini-cap">${esc(t('manual.adjCardCap'))}</span>
               </div>
             </div>
           </div>
@@ -4486,12 +4505,12 @@ const GameUI = (() => {
           </svg>
 
           <div class="dossier-flow-node node-stage">
-            <div class="dossier-step-label">4. 推進階段</div>
-            <button type="button" class="dossier-stage-card-btn" data-manual-zoom-src="${esc(stage1Img)}" data-manual-zoom-title="${esc(stage1Title)}" title="點擊檢視【階段一】高清原圖">
+            <div class="dossier-step-label">${esc(t('manual.step4'))}</div>
+            <button type="button" class="dossier-stage-card-btn" data-manual-zoom-src="${esc(stage1Img)}" data-manual-zoom-title="${esc(stage1Title)}" title="${esc(stage1Title)}">
               <div class="dossier-stage-thumb">
                 ${cardImgHtml(stage1Img, stage1Title)}
               </div>
-              <span class="dossier-stage-caption">階段一：故事起始</span>
+              <span class="dossier-stage-caption">${esc(t('manual.stage1Cap'))}</span>
             </button>
           </div>
 
@@ -4501,7 +4520,7 @@ const GameUI = (() => {
           </svg>
 
           <div class="dossier-flow-node node-clue">
-            <div class="dossier-step-label">3. 收集線索</div>
+            <div class="dossier-step-label">${esc(t('manual.step3'))}</div>
             <div class="dossier-clue-art">
               ${magnifierSvg}
             </div>
@@ -4510,23 +4529,23 @@ const GameUI = (() => {
 
         <div class="dossier-left-bottom">
           <div class="dossier-sticky-note">
-            <p><strong>提示：</strong>合作搜集線索，在牌庫耗盡前完成階段目標。</p>
+            <p>${t('manual.tipSticky')}</p>
           </div>
 
           <div class="dossier-deck-box">
-            <div class="dossier-deck-title">卡牌配置：${C.cardAssetTotal} 張卡牌</div>
+            <div class="dossier-deck-title">${esc(t('manual.deckTitle', { total: C.cardAssetTotal }))}</div>
             <div class="dossier-deck-fan">
-              <button type="button" class="dossier-mini-fan-card f1" data-manual-zoom-src="${esc(cardBackImg)}" data-manual-zoom-title="共同牌庫卡背">
-                ${cardImgHtml(cardBackImg, '共同牌庫卡背')}
+              <button type="button" class="dossier-mini-fan-card f1" data-manual-zoom-src="${esc(cardBackImg)}" data-manual-zoom-title="${esc(t('dock.idBackCard'))}">
+                ${cardImgHtml(cardBackImg, t('dock.idBackCard'))}
               </button>
-              <button type="button" class="dossier-mini-fan-card f2" data-manual-zoom-src="${esc(tweakImg)}" data-manual-zoom-title="微調直覺">
-                ${cardImgHtml(tweakImg, '微調直覺')}
+              <button type="button" class="dossier-mini-fan-card f2" data-manual-zoom-src="${esc(tweakImg)}" data-manual-zoom-title="${esc(CARD_DEFS.dice_intuition.name)}">
+                ${cardImgHtml(tweakImg, CARD_DEFS.dice_intuition.name)}
               </button>
-              <button type="button" class="dossier-mini-fan-card f3" data-manual-zoom-src="${esc(weakImg)}" data-manual-zoom-title="體內灼燒幻覺">
-                ${cardImgHtml(weakImg, '體內灼燒幻覺')}
+              <button type="button" class="dossier-mini-fan-card f3" data-manual-zoom-src="${esc(weakImg)}" data-manual-zoom-title="${esc(CARD_DEFS.weak_burn.name)}">
+                ${cardImgHtml(weakImg, CARD_DEFS.weak_burn.name)}
               </button>
             </div>
-            <div class="dossier-deck-meta">目前 ${C.playerCount} 人局：${C.deckSize} 張共同牌庫 · 第 ${C.exhaustLimit} 次抽乾結局 2</div>
+            <div class="dossier-deck-meta">${esc(t('manual.deckMeta', { n: C.playerCount, deck: C.deckSize, exhaust: C.exhaustLimit }))}</div>
           </div>
         </div>
       </div>
@@ -4535,44 +4554,26 @@ const GameUI = (() => {
 
   function buildDossierRightTabHtml(tabId, C) {
     const inGame = Boolean(GameEngine.getState());
-    const readyHintText = inGame
-      ? '準備好了？點擊右上 [✕ 關閉] 返回牌桌，繼續本次調查。'
-      : '準備好了？點擊右上 [✕ 關閉] 返回，並點亮提燈開始遊戲。';
+    const readyHintText = inGame ? t('manual.qsReadyGame') : t('manual.qsReadySetup');
 
     if (tabId === 'quickstart') {
       return `
         <div class="dossier-section-head">
-          <h3>調查員基本行動與規則</h3>
+          <h3>${esc(t('manual.qsHead'))}</h3>
           <span class="dossier-head-flourish" aria-hidden="true">❖</span>
         </div>
 
         <ul class="dossier-ink-list">
-          <li>
-            <strong>走訪調查：</strong>
-            每回合預設 <b>${C.defaultAp} AP</b>，消耗 <b>1 AP</b> 移動到相鄰地點，或消耗 <b>1 AP</b> 執行 <b>3D6</b> 搜證檢定（主動出牌不耗 AP，每回合上限 <b>${C.maxActivePlays} 張</b>）。
-          </li>
-          <li>
-            <strong>線索索取：</strong>
-            推進階段缺少線索時可向隊友索取，隊友若拒絕<strong>不扣除任何資源</strong>。
-          </li>
-          <li>
-            <strong>弱點牌觸發：</strong>
-            抽到立即亮出並生效；<strong>僅抽牌者須點選確認</strong>，其他玩家僅作非阻斷式展示通知。
-          </li>
-          <li>
-            <strong>隊長特權與限制：</strong>
-            隊長擁有 <b>${C.captainHp} HP</b>（一般調查員 <b>${C.investigatorHp} HP</b>），與隊長同地時由隊長承受所有傷害並負責受療，但部分地點（如【${esc(C.atticName)}】）<strong>隊長禁入</strong>。
-          </li>
-          <li>
-            <strong>階段與結局：</strong>
-            全隊合力達成階段卡目標並於【${esc(C.altarName)}】以 4D6 阻止典禮；牌庫第 <b>${C.exhaustLimit} 次</b>抽乾（${C.playerCount <= 2 ? '1–2 人局第 1 次' : '3–4 人局第 2 次'}）觸發【結局 2】。
-          </li>
+          <li>${t('manual.qsLi1', { ap: C.defaultAp, plays: C.maxActivePlays })}</li>
+          <li>${t('manual.qsLi2')}</li>
+          <li>${t('manual.qsLi3', { capHp: C.captainHp, invHp: C.investigatorHp, attic: esc(C.atticName) })}</li>
+          <li>${t('manual.qsLi4', { altar: esc(C.altarName), exhaust: C.exhaustLimit })}</li>
         </ul>
 
         <div class="dossier-quick-chips">
-          <span>滿血手牌上限 ${C.baseHandLimit} 張（每失 1 HP +1）</span>
-          <span>王炸 6-6-6 直接通過檢定＋獲 1 線索＋抽 1 牌</span>
-          <span>階段一／二各需 ${C.stageClueReq} 線索</span>
+          <span>${esc(t('manual.qsChip1', { base: C.baseHandLimit }))}</span>
+          <span>${esc(t('manual.qsChip2'))}</span>
+          <span>${esc(t('manual.qsChip3', { req: C.stageClueReq }))}</span>
         </div>
 
         <div class="dossier-ready-box">
@@ -4584,33 +4585,29 @@ const GameUI = (() => {
     if (tabId === 'clues') {
       return `
         <div class="dossier-section-head">
-          <h3>線索索取與隊友拒絕權</h3>
+          <h3>${esc(t('manual.cluesHead'))}</h3>
           <span class="dossier-head-flourish" aria-hidden="true">❖</span>
         </div>
 
         <p class="dossier-ink-lead">
-          當團隊累積線索達標（目前 ${C.playerCount} 人局每階段需 <b>${C.stageClueReq} 個線索</b>），而發起推進者身上線索不足時，可向持有線索的隊友發起「線索索取要求」。
+          ${t('manual.cluesLead', { n: C.playerCount, req: C.stageClueReq })}
         </p>
 
         <div class="dossier-rule-cards">
           <div class="dossier-rule-card accent-gold">
-            <div class="dossier-rule-card-title">✦ 接受提供</div>
-            <p>隊友點選「接受」後，金色發光放大鏡線索標記將飛向左上角「團隊線索進度條」，扣除其對應線索並立即更新團隊進度。</p>
+            <div class="dossier-rule-card-title">${esc(t('manual.cluesAcceptTitle'))}</div>
+            <p>${t('manual.cluesAcceptDesc')}</p>
           </div>
           <div class="dossier-rule-card accent-crimson">
-            <div class="dossier-rule-card-title">✕ 拒絕權（不扣資源）</div>
-            <p>隊友點選「拒絕」時<strong>絕不扣除任何線索或行動資源</strong>；視窗立即關閉並提示發起者改向其他隊友求助，或取消本次階段推進。</p>
+            <div class="dossier-rule-card-title">${esc(t('manual.cluesDeclineTitle'))}</div>
+            <p>${t('manual.cluesDeclineDesc')}</p>
           </div>
         </div>
 
         <ul class="dossier-ink-list compact">
           <li>
-            <strong>AI 陣營策略判斷：</strong>
-            AI 隊友收到索取要求時會依自身秘密身分（如清醒調查員配合、偏執記錄者保留逃離線索、古神狂信徒伺機阻撓）獨立表態，絕不強行扣除。
-          </li>
-          <li>
-            <strong>連線隔離原則：</strong>
-            多人連線／雙開情境下，線索索取通知僅送達被索取的隊友端，避免全場干擾或狀態不同步。
+            <strong>${esc(t('manual.cluesIsoTitle'))}${I18N.getLocale() === 'en' ? ': ' : '：'}</strong>
+            ${t('manual.cluesIsoDesc')}
           </li>
         </ul>
       `;
@@ -4619,37 +4616,39 @@ const GameUI = (() => {
     if (tabId === 'weakness') {
       return `
         <div class="dossier-section-head">
-          <h3>弱點牌抽牌與展示規則</h3>
+          <h3>${esc(t('manual.weakHead'))}</h3>
           <span class="dossier-head-flourish" aria-hidden="true">❖</span>
         </div>
 
         <p class="dossier-ink-lead">
-          共同牌庫內含 <b>10 張弱點牌</b>（體內灼燒幻覺×2、視線扭曲×1、封鎖與戒嚴×2、集體歇斯底里×1、麥角與夢魘×2、深淵回響×2）。抽到時立即亮出並生效，不佔手牌上限、不可棄置規避、不佔主動出牌額度。
+          ${t('manual.weakLead')}
         </p>
 
         <div class="dossier-rule-cards">
           <div class="dossier-rule-card accent-crimson">
-            <div class="dossier-rule-card-title">⚠️ 抽牌者本人（聚焦確認）</div>
-            <p>於獨立圖層 <code>#weakness-root</code> 置中展示完整弱點卡原圖、來源與結算效果，並顯示「確認」按鈕；點擊確認後立即結算並清空遮罩與 <code>pointer-events</code>。</p>
+            <div class="dossier-rule-card-title">⚠️ ${esc(t('manual.weakDrawerTitle'))}</div>
+            <p>${t('manual.weakDrawerDesc')}</p>
           </div>
           <div class="dossier-rule-card accent-gold">
-            <div class="dossier-rule-card-title">👁 其他玩家與 AI（非阻斷展示）</div>
-            <p>於獨立圖層 <code>#weakness-observer-root</code> 右上角顯示簡短卡面預覽通知（標示「誰抽到了哪張弱點牌」），<strong>無任何「確認／確定」按鈕</strong>、不阻斷點擊、不卡回合，約 4 秒自動回收；AI 抽牌不彈出阻塞視窗。</p>
+            <div class="dossier-rule-card-title">👁 ${esc(t('manual.weakObsTitle'))}</div>
+            <p>${t('manual.weakObsDesc')}</p>
           </div>
         </div>
 
+        <p class="dossier-ink-lead" style="margin-top:8px;font-size:12px;">${t('manual.weakNote')}</p>
+
         <div class="dossier-weak-strip">
-          <button type="button" class="dossier-weak-mini" data-manual-zoom-src="${esc(CARD_DEFS.weak_burn.image)}" data-manual-zoom-title="體內灼燒幻覺">
-            <div class="card-frame">${cardImgHtml(CARD_DEFS.weak_burn.image, '體內灼燒幻覺')}</div>
-            <span>體內灼燒幻覺</span>
+          <button type="button" class="dossier-weak-mini" data-manual-zoom-src="${esc(CARD_DEFS.weak_burn.image)}" data-manual-zoom-title="${esc(CARD_DEFS.weak_burn.name)}">
+            <div class="card-frame">${cardImgHtml(CARD_DEFS.weak_burn.image, CARD_DEFS.weak_burn.name)}</div>
+            <span>${esc(CARD_DEFS.weak_burn.name)}</span>
           </button>
-          <button type="button" class="dossier-weak-mini" data-manual-zoom-src="${esc(CARD_DEFS.weak_lockdown.image)}" data-manual-zoom-title="封鎖與戒嚴">
-            <div class="card-frame">${cardImgHtml(CARD_DEFS.weak_lockdown.image, '封鎖與戒嚴')}</div>
-            <span>封鎖與戒嚴</span>
+          <button type="button" class="dossier-weak-mini" data-manual-zoom-src="${esc(CARD_DEFS.weak_lockdown.image)}" data-manual-zoom-title="${esc(CARD_DEFS.weak_lockdown.name)}">
+            <div class="card-frame">${cardImgHtml(CARD_DEFS.weak_lockdown.image, CARD_DEFS.weak_lockdown.name)}</div>
+            <span>${esc(CARD_DEFS.weak_lockdown.name)}</span>
           </button>
-          <button type="button" class="dossier-weak-mini" data-manual-zoom-src="${esc(CARD_DEFS.weak_abyss.image)}" data-manual-zoom-title="深淵回響">
-            <div class="card-frame">${cardImgHtml(CARD_DEFS.weak_abyss.image, '深淵回響')}</div>
-            <span>深淵回響</span>
+          <button type="button" class="dossier-weak-mini" data-manual-zoom-src="${esc(CARD_DEFS.weak_abyss.image)}" data-manual-zoom-title="${esc(CARD_DEFS.weak_abyss.name)}">
+            <div class="card-frame">${cardImgHtml(CARD_DEFS.weak_abyss.image, CARD_DEFS.weak_abyss.name)}</div>
+            <span>${esc(CARD_DEFS.weak_abyss.name)}</span>
           </button>
         </div>
       `;
@@ -4657,85 +4656,79 @@ const GameUI = (() => {
 
     return `
       <div class="dossier-section-head">
-        <h3>完整條文與程式常數校對</h3>
+        <h3>${esc(t('manual.fullHead'))}</h3>
         <span class="dossier-head-flourish" aria-hidden="true">❖</span>
       </div>
 
       <article class="dossier-full-article">
         <section class="dossier-article-sec">
-          <h4>一、遊戲背景與目標</h4>
-          <p>
-            1951 年 8 月 16 日，河谷小鎮（Pont-Saint-Esprit）爆發詭異病徵，五位身懷秘密的調查員踏入鎮內展開調查。玩家需透過移動、調查、籌集線索與推進階段揭開異狀源頭，同時應對弱點與牌庫耗盡帶來的危機。
-          </p>
+          <h4>${esc(t('manual.fullSec1H'))}</h4>
+          <p>${t('manual.fullSec1P')}</p>
         </section>
 
         <section class="dossier-article-sec">
-          <h4>二、遊戲元件與開局設定</h4>
+          <h4>${esc(t('manual.fullSec2H'))}</h4>
           <ul class="dossier-ink-list compact">
-            <li><strong>角色與身分：</strong>隊長（${C.captainHp} HP，禁入【${esc(C.atticName)}】，同地代為承傷與唯一受療）、一般調查員（${C.investigatorHp} HP）及四類秘密身分辨認卡（清醒的調查員×3、冷酷的現實主義者×1、古神的狂信徒×1、偏執的記錄者×1）。</li>
-            <li><strong>卡牌組成：</strong>全套共 ${C.cardAssetTotal} 張卡牌原圖；目前 ${C.playerCount} 人局使用 ${C.deckSize} 張共同牌庫（1 人局不加入 12 張幫助卡牌）。</li>
-            <li><strong>保密原則：</strong>手牌與身分辨認卡屬私人資訊；設定頁不常駐攤開手牌，身分辨認卡預設蓋覆並提供秘密檢視機制。</li>
+            <li>${t('manual.fullSec2Li1', { capHp: C.captainHp, invHp: C.investigatorHp, attic: esc(C.atticName) })}</li>
+            <li>${t('manual.fullSec2Li2', { total: C.cardAssetTotal, n: C.playerCount, deck: C.deckSize })}</li>
+            <li>${t('manual.fullSec2Li3')}</li>
           </ul>
         </section>
 
         <section class="dossier-article-sec">
-          <h4>三、回合流程與核心行動</h4>
+          <h4>${esc(t('manual.fullSec3H'))}</h4>
           <ol class="dossier-ink-ol">
-            <li><strong>回合開始：</strong>手牌未達上限（滿血 ${C.baseHandLimit} 張，每損失 1 HP 上限 +1）時自動抽 1 張牌。</li>
-            <li><strong>行動階段（預設 ${C.defaultAp} AP）：</strong>可移動至相鄰地點（1 AP）、3D6 搜證檢定（1 AP）、拾取死亡隊友掉落線索（1 AP）、祭壇 4D6 檢定（${C.altarApCost} AP + ${C.altarClueCost} 線索）或記錄者逃離（1 AP）；主動出牌不耗 AP，上限 ${C.maxActivePlays} 張／回合。</li>
-            <li><strong>階段推進與 3D 翻牌：</strong>階段一上繳 ${C.stageClueReq} 線索離院並赴【${esc(C.atticName)}】開啟階段二（秘密抽身分卡）；階段二累積 ${C.stageClueReq} 線索回【${esc(C.startLocationName)}】獻上推進階段三；階段三於【${esc(C.altarName)}】阻止典禮。</li>
+            <li>${t('manual.fullSec3Li1', { base: C.baseHandLimit })}</li>
+            <li>${t('manual.fullSec3Li2', { ap: C.defaultAp, plays: C.maxActivePlays })}</li>
+            <li>${t('manual.fullSec3Li3', { req: C.stageClueReq, attic: esc(C.atticName), start: esc(C.startLocationName), altar: esc(C.altarName) })}</li>
           </ol>
         </section>
 
         <section class="dossier-article-sec">
-          <h4>四、線索索取與拒絕權</h4>
-          <p>
-            推進任務缺少線索時可向隊友索取；接受後線索標記飛入團隊進度條，拒絕則不扣除任何資源並可改向其他隊友求助或取消推進。索取通知僅送達被索取者端，AI 亦依策略判斷而不硬扣。
-          </p>
+          <h4>${esc(t('manual.fullSec4H'))}</h4>
+          <p>${t('manual.fullSec4P')}</p>
         </section>
 
         <section class="dossier-article-sec">
-          <h4>五、弱點牌抽牌與展示規則</h4>
-          <p>
-            抽牌者本人於獨立層 <code>#weakness-root</code> 檢視弱點卡原圖、來源與效果並按「確認」完成結算；其他玩家與 AI 同步僅於 <code>#weakness-observer-root</code> 顯示非阻斷預覽通知（無確認鍵、約 4 秒自動清除、絕不卡回合）。
-          </p>
+          <h4>${esc(t('manual.fullSec5H'))}</h4>
+          <p>${t('manual.fullSec5P')}</p>
         </section>
 
         <section class="dossier-article-sec">
-          <h4>六、勝負與結局觸發</h4>
+          <h4>${esc(t('manual.fullSec6H'))}</h4>
           <ul class="dossier-ink-list compact">
-            <li><strong>結局 1：</strong>階段三於【${esc(C.altarName)}】消耗 ${C.altarClueCost} 線索與 ${C.altarApCost} AP 擲 4D6，至少 3 粒數字相同即阻止典禮。</li>
-            <li><strong>結局 2：</strong>共同牌庫達抽乾上限（目前 ${C.playerCount} 人局為第 ${C.exhaustLimit} 次抽乾）、全員死亡或場上無線索可推進時立即觸發。</li>
-            <li><strong>個人獨立勝利：</strong>現實主義者需全員存活且總血量 ≥ ${C.realistHpThreshold}；狂信徒只要遊戲結束前場上有任意一名調查員死亡（不論死因或最後傷害來源）即直接達成勝利要求；記錄者需於階段三自持 ≥ ${C.chroniclerThreshold} 線索至祭壇耗 1 AP 獨自逃離。</li>
+            <li>${t('manual.fullSec6Li1', { altar: esc(C.altarName) })}</li>
+            <li>${t('manual.fullSec6Li2', { n: C.playerCount, exhaust: C.exhaustLimit })}</li>
+            <li>${t('manual.fullSec6Li3', { realist: C.realistHpThreshold, chronicler: C.chroniclerThreshold, altar: esc(C.altarName) })}</li>
           </ul>
         </section>
 
         <div class="dossier-const-box">
-          <div class="dossier-const-title">【程式常數即時校對欄 · 目前 ${C.playerCount} 人局】</div>
+          <div class="dossier-const-title">${esc(t('manual.constTitle', { n: C.playerCount }))}</div>
           <div class="dossier-const-grid">
             <div class="dossier-const-item" data-const-key="CARD_ASSETS_TOTAL">
-              <span>實卡原圖總數</span><strong>${C.cardAssetTotal} 張</strong><code>CARD_IMAGES + LOCATION_IMAGES</code>
+              <span>${esc(t('manual.constAssets'))}</span><strong>${esc(t('manual.unitCards', { n: C.cardAssetTotal }))}</strong><code>CARD_IMAGES + LOCATION_IMAGES</code>
             </div>
             <div class="dossier-const-item" data-const-key="DECK_SIZE">
-              <span>共同牌庫張數</span><strong>${C.deckSize} 張</strong><code>playerCount === 1 ? 37 : 49</code>
+              <span>${esc(t('manual.constDeck'))}</span><strong>${esc(t('manual.unitCards', { n: C.deckSize }))}</strong><code>playerCount === 1 ? 37 : 49</code>
             </div>
             <div class="dossier-const-item" data-const-key="CAPTAIN_INVESTIGATOR_HP">
-              <span>初始血量（隊長／一般）</span><strong>${C.captainHp} / ${C.investigatorHp} HP</strong><code>maxHp: isCaptain ? 8 : 6</code>
+              <span>${esc(t('manual.constHp'))}</span><strong>${C.captainHp} / ${C.investigatorHp} HP</strong><code>maxHp: isCaptain ? 8 : 6</code>
             </div>
             <div class="dossier-const-item" data-const-key="DEFAULT_AP_PLAYS">
-              <span>回合 AP／出牌上限</span><strong>${C.defaultAp} AP · ${C.maxActivePlays} 張</strong><code>ap: 2 / maxPlays: 3</code>
+              <span>${esc(t('manual.constAp'))}</span><strong>${C.defaultAp} AP · ${esc(t('manual.unitCards', { n: C.maxActivePlays }))}</strong><code>ap: 2 / maxPlays: 3</code>
             </div>
             <div class="dossier-const-item" data-const-key="STAGE_CLUE_REQ">
-              <span>階段一／二線索門檻</span><strong>${C.stageClueReq} 線索</strong><code>playerCount * 2</code>
+              <span>${esc(t('manual.constStageClue'))}</span><strong>${esc(t('manual.unitClues', { n: C.stageClueReq }))}</strong><code>playerCount * 2</code>
             </div>
             <div class="dossier-const-item" data-const-key="DECK_EXHAUST_LIMIT">
-              <span>牌庫抽乾結局 2 次數</span><strong>第 ${C.exhaustLimit} 次抽乾</strong><code>playerCount &lt;= 2 ? 1 : 2</code>
+              <span>${esc(t('manual.constExhaust'))}</span><strong>${esc(t('manual.unitExhaust', { n: C.exhaustLimit }))}</strong><code>playerCount &lt;= 2 ? 1 : 2</code>
             </div>
             <div class="dossier-const-item" data-const-key="CHRONICLER_CLUE_REQ">
-              <span>記錄者逃離門檻</span><strong>${C.chroniclerThreshold} 線索</strong><code>5 - Math.floor(n / 2)</code>
+              <span>${esc(t('manual.constChronicler'))}</span><strong>${esc(t('manual.unitClues', { n: C.chroniclerThreshold }))}</strong><code>5 - Math.floor(n / 2)</code>
             </div>
             <div class="dossier-const-item" data-const-key="REALIST_HP_TOTAL">
-              <span>現實主義者總血量</span><strong>≥ ${C.realistHpThreshold} HP</strong><code>playerCount * 3</code>
+              <span>${esc(t('manual.constRealist'))}</span><strong>≥ ${C.realistHpThreshold} HP</strong><code>playerCount * 3</code>
             </div>
           </div>
         </div>
@@ -4753,12 +4746,12 @@ const GameUI = (() => {
 
     const C = getManualConstants();
     const tabs = [
-      { id: 'quickstart', label: '快速上手' },
-      { id: 'clues', label: '線索與拒絕' },
-      { id: 'weakness', label: '弱點展示' },
-      { id: 'full', label: '完整條文' },
+      { id: 'quickstart', label: t('manual.tab.quickstart') },
+      { id: 'clues', label: t('manual.tab.clues') },
+      { id: 'weakness', label: t('manual.tab.weakness') },
+      { id: 'full', label: t('manual.tab.full') },
     ];
-    if (!tabs.some((t) => t.id === manualState.activeTab)) {
+    if (!tabs.some((tab) => tab.id === manualState.activeTab)) {
       manualState.activeTab = 'quickstart';
     }
 
@@ -4767,7 +4760,7 @@ const GameUI = (() => {
 
     manualRoot.innerHTML = `
       <div class="manual-backdrop dossier-backdrop" id="manual-backdrop" role="presentation">
-        <div class="dossier-book compact-view-${manualState.compactPage}" role="dialog" aria-modal="true" aria-label="調查員手冊・遊戲說明書">
+        <div class="dossier-book compact-view-${manualState.compactPage}" role="dialog" aria-modal="true" aria-label="${esc(t('manual.masthead'))}">
           <span class="dossier-corner tl" aria-hidden="true"></span>
           <span class="dossier-corner tr" aria-hidden="true"></span>
           <span class="dossier-corner bl" aria-hidden="true"></span>
@@ -4781,45 +4774,45 @@ const GameUI = (() => {
               <circle cx="62" cy="14" r="1.6" fill="#c59b5f"/>
               <circle cx="118" cy="14" r="1.6" fill="#c59b5f"/>
             </svg>
-            <h2 class="dossier-masthead-title">調查員手冊 · 遊戲說明書</h2>
+            <h2 class="dossier-masthead-title">${esc(t('manual.masthead'))}</h2>
             <svg class="dossier-crest bottom" viewBox="0 0 180 14" fill="none" aria-hidden="true">
               <path d="M24 3 H72 Q84 3 90 11 Q96 3 108 3 H156" stroke="#c59b5f" stroke-width="1.1" opacity="0.82"/>
               <circle cx="90" cy="8" r="2" fill="#d9b46d"/>
             </svg>
           </header>
 
-          <button type="button" class="dossier-close-btn" id="btn-close-manual-top" aria-label="關閉調查員手冊">
-            <span aria-hidden="true">✕</span> 關閉
+          <button type="button" class="dossier-close-btn" id="btn-close-manual-top" aria-label="${esc(t('manual.close'))}">
+            <span aria-hidden="true">✕</span> ${esc(t('manual.close'))}
           </button>
 
-          <div class="dossier-compact-switch" role="tablist" aria-label="檔案冊頁面切換">
+          <div class="dossier-compact-switch" role="tablist" aria-label="Dossier Page Switch">
             <button type="button" class="dossier-compact-btn ${manualState.compactPage === 'left' ? 'is-active' : ''}" data-compact-page="left">
-              📄 30 秒速查
+              ${esc(t('manual.compactLeft'))}
             </button>
             <button type="button" class="dossier-compact-btn ${manualState.compactPage === 'right' ? 'is-active' : ''}" data-compact-page="right">
-              📑 規則詳解
+              ${esc(t('manual.compactRight'))}
             </button>
           </div>
 
           <div class="dossier-spread">
-            <section class="dossier-page dossier-page-left" aria-label="30 秒速查視覺流程">
+            <section class="dossier-page dossier-page-left" aria-label="${esc(t('manual.leftTitle'))}">
               ${leftPageHtml}
             </section>
 
             <div class="dossier-spine" aria-hidden="true"></div>
 
-            <section class="dossier-page dossier-page-right" aria-label="詳細規則與分頁">
-              <nav class="dossier-tabs" role="tablist" aria-label="說明書分頁">
+            <section class="dossier-page dossier-page-right" aria-label="${esc(t('manual.masthead'))}">
+              <nav class="dossier-tabs" role="tablist" aria-label="${esc(t('manual.masthead'))}">
                 ${tabs
                   .map(
-                    (t) => `
+                    (tab) => `
                   <button
                     type="button"
                     role="tab"
-                    aria-selected="${t.id === manualState.activeTab ? 'true' : 'false'}"
-                    class="dossier-tab-btn ${t.id === manualState.activeTab ? 'is-active' : ''}"
-                    data-manual-tab="${t.id}"
-                  >${esc(t.label)}</button>
+                    aria-selected="${tab.id === manualState.activeTab ? 'true' : 'false'}"
+                    class="dossier-tab-btn ${tab.id === manualState.activeTab ? 'is-active' : ''}"
+                    data-manual-tab="${tab.id}"
+                  >${esc(tab.label)}</button>
                 `
                   )
                   .join('')}
@@ -4834,8 +4827,8 @@ const GameUI = (() => {
           </div>
 
           <footer class="dossier-footer-ribbon">
-            <span>五位調查員：隊長、清醒的調查員、偏執的記錄者、古神的狂信徒、冷酷的現實主義者</span>
-            <span class="dossier-esc-hint">ESC 或點擊暗角關閉</span>
+            <span>${esc(t('setup.ribbonText'))}</span>
+            <span class="dossier-esc-hint">${esc(t('manual.escHint'))}</span>
           </footer>
         </div>
       </div>
@@ -4893,16 +4886,20 @@ const GameUI = (() => {
       SoundFX.playStageTransition();
     }
 
+    const endingReasonText = state.endingReason
+      ? I18N.translatePhrase(state.endingReason)
+      : endDef.defaultReason || '';
+
     // 先以 3D 翻牌轉場（video_2 規格）揭曉結局卡原圖，點擊主按鈕後進入完整身分與數據明細結算
     if (endingFlipViewedKey !== soundKey) {
       mount3DStoryFlipModal({
         flipKey: soundKey,
-        kicker: state.ending === 1 ? '✦ 終章・黎明微光 ✦' : '✦ 終章・深淵降臨 ✦',
+        kicker: endDef.kicker || (state.ending === 1 ? '✦ FINALE · DAWN ✦' : '✦ FINALE · ABYSS ✦'),
         title: endDef.name,
-        objective: state.endingReason || (state.ending === 1 ? '祭壇奉獻典禮已被成功阻止。' : '小鎮陷入不可逆轉的麥角狂熱與深淵。'),
+        objective: endingReasonText,
         frontSrc: endDef.image,
         frontAlt: endDef.name,
-        buttonLabel: '揭曉身分與本局數據明細',
+        buttonLabel: t('end.flipBtn'),
         tone: state.ending === 1 ? 'gold' : 'crimson',
         onContinue: () => {
           endingFlipViewedKey = soundKey;
@@ -4931,7 +4928,7 @@ const GameUI = (() => {
         <div class="modal-box ending-modal">
           <div class="modal-header">
             <h2 class="modal-title">${state.ending === 1 ? '🌅' : '🌑'} ${esc(endDef.name)}</h2>
-            <span class="stat-chip">${esc(state.endingReason)}</span>
+            <span class="stat-chip">${esc(endingReasonText)}</span>
           </div>
 
           <div class="ending-grid">
@@ -4945,17 +4942,17 @@ const GameUI = (() => {
                   ? `
                     <div class="captain-guess-box">
                       <div style="font-family:var(--font-serif);font-size:15px;color:var(--gold-bright);">
-                        👑 隊長最終推理：請「${esc(captain.name)}」猜測隊友的真實身分
+                        ${esc(t('end.capGuessTitle', { name: captain.name }))}
                       </div>
                       <div style="font-size:12.5px;color:var(--parchment-dim);">
-                        選擇完畢後點擊鎖定，即刻揭曉全體玩家的身分辨認卡與個人勝利結果。
+                        ${esc(t('end.capGuessDesc'))}
                       </div>
                       ${teammates
                         .map((m) => {
                           const currentVal = state.captainGuesses[m.id] || 'role_investigator';
                           return `
                             <div class="guess-row">
-                              <span><strong style="color:${m.color};">${m.isAI ? '🤖 ' : ''}${esc(m.name)}</strong>${m.escaped ? '（已逃離）' : m.dead ? '（已陣亡）' : ''}</span>
+                              <span><strong style="color:${m.color};">${m.isAI ? '🤖 ' : ''}${esc(m.name)}</strong>${esc(m.escaped ? t('end.escapedTag') : m.dead ? t('end.deadTag') : '')}</span>
                               <select data-cap-guess="${m.id}">
                                 ${guessableRoles
                                   .map(
@@ -4970,26 +4967,26 @@ const GameUI = (() => {
                         })
                         .join('')}
                       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
-                        <button type="button" class="btn-gold" id="btn-lock-guesses">鎖定猜測並揭曉全體身分</button>
+                        <button type="button" class="btn-gold" id="btn-lock-guesses">${esc(t('end.lockGuesses'))}</button>
                       </div>
                     </div>
                   `
                   : `
                     <div>
-                      <div class="setup-section-label">玩家身分揭曉、個人稱號與本局數據明細</div>
+                      <div class="setup-section-label">${esc(t('end.outcomesHeading'))}</div>
                       <div class="ending-outcomes">
                         ${outcomes
                           .map((o) => {
                             const rImg = o.roleDef ? o.roleDef.image : CARD_IMAGES.cardBack;
-                            const rName = o.roleDef ? o.roleDef.name : '未抽取身分';
+                            const rName = o.roleDef ? o.roleDef.name : t('end.noRole');
                             const st = o.stats;
                             const feats = [];
-                            if (st.jackpotCount > 0) feats.push(`✨ 王炸 6-6-6 ×${st.jackpotCount}`);
-                            if (st.altarSuccess) feats.push('🕯️ 祭壇檢定成功');
+                            if (st.jackpotCount > 0) feats.push(t('end.featJackpot', { n: st.jackpotCount }));
+                            if (st.altarSuccess) feats.push(t('end.featAltar'));
                             return `
                               <div class="outcome-card ${o.won ? 'won' : ''} ${o.isHighlight ? 'is-highlight' : ''}">
                                 <div class="outcome-top">
-                                  <div class="card-frame" data-zoom-src="${esc(rImg)}" data-zoom-title="${esc(o.player.name)}：${esc(rName)}">
+                                  <div class="card-frame" data-zoom-src="${esc(rImg)}" data-zoom-title="${esc(o.player.name)}: ${esc(rName)}">
                                     ${cardImgHtml(rImg, rName)}
                                   </div>
                                   <div class="outcome-meta">
@@ -5003,11 +5000,11 @@ const GameUI = (() => {
                                     </div>
                                     <div class="verdict-row">
                                       <span style="font-size:12px;color:var(--parchment);">${esc(rName)}</span>
-                                      <span class="verdict-badge ${o.won ? 'win' : 'lose'}">${o.won ? '★ 勝利' : '未達成'}</span>
-                                      ${o.isHighlight ? `<span class="highlight-tag" title="達成勝利條件且本局綜合表現最為突出">✦ 本局亮點</span>` : ''}
+                                      <span class="verdict-badge ${o.won ? 'win' : 'lose'}">${esc(o.won ? t('end.verdictWin') : t('end.verdictLose'))}</span>
+                                      ${o.isHighlight ? `<span class="highlight-tag" title="${esc(t('end.highlightTip'))}">${esc(t('end.highlightTag'))}</span>` : ''}
                                     </div>
                                     <div style="font-size:11px;color:var(--parchment-dim);">
-                                      剩餘 HP ${o.player.hp}/${o.player.maxHp}・終局手持線索 ${o.player.clues}
+                                      ${esc(t('end.hpClueLine', { hp: o.player.hp, maxHp: o.player.maxHp, clues: o.player.clues }))}
                                     </div>
                                   </div>
                                 </div>
@@ -5015,28 +5012,28 @@ const GameUI = (() => {
                                 <div style="font-size:12px;color:var(--parchment-dim);line-height:1.48;">${esc(o.detail)}</div>
 
                                 <!-- 緊湊本局數據明細卡 -->
-                                <div class="outcome-stats-card" aria-label="${esc(o.player.name)} 本局數據明細">
+                                <div class="outcome-stats-card" aria-label="${esc(o.player.name)}">
                                   <div class="outcome-stats-grid">
-                                    <div class="stat-mini-cell" title="搜證獲得與拾取掉落的線索總數">
-                                      <span class="stat-mini-label">🔍 線索</span>
+                                    <div class="stat-mini-cell">
+                                      <span class="stat-mini-label">${esc(t('end.statClues'))}</span>
                                       <span class="stat-mini-num gold">${st.cluesGained}</span>
                                     </div>
-                                    <div class="stat-mini-cell" title="實際扣除的 HP 總數（含隊長同地代承傷害）">
-                                      <span class="stat-mini-label">🩸 承傷</span>
+                                    <div class="stat-mini-cell">
+                                      <span class="stat-mini-label">${esc(t('end.statDmg'))}</span>
                                       <span class="stat-mini-num crimson">${st.damageTaken}</span>
                                     </div>
-                                    <div class="stat-mini-cell" title="使用治療卡或幫助卡支援他人的次數">
-                                      <span class="stat-mini-label">🩹 支援</span>
+                                    <div class="stat-mini-cell">
+                                      <span class="stat-mini-label">${esc(t('end.statSup'))}</span>
                                       <span class="stat-mini-num">${st.supportActions}</span>
                                     </div>
-                                    <div class="stat-mini-cell" title="本局主動打出的手牌總張數（不含弱點卡）">
-                                      <span class="stat-mini-label">🃏 出牌</span>
+                                    <div class="stat-mini-cell">
+                                      <span class="stat-mini-label">${esc(t('end.statCards'))}</span>
                                       <span class="stat-mini-num">${st.cardsPlayed}</span>
                                     </div>
                                   </div>
                                   ${
                                     feats.length > 0
-                                      ? `<div class="outcome-feats-row">${feats.map((f) => `<span class="feat-chip">${f}</span>`).join('')}</div>`
+                                      ? `<div class="outcome-feats-row">${feats.map((f) => `<span class="feat-chip">${esc(f)}</span>`).join('')}</div>`
                                       : ''
                                   }
                                 </div>
@@ -5052,8 +5049,8 @@ const GameUI = (() => {
           </div>
 
           <div class="modal-footer">
-            <button type="button" class="btn-ghost" id="btn-back-title-end">返回封面</button>
-            <button type="button" class="btn-gold" id="btn-play-again">返回設定・再來一局</button>
+            <button type="button" class="btn-ghost" id="btn-back-title-end">${esc(t('end.backTitle'))}</button>
+            <button type="button" class="btn-gold" id="btn-play-again">${esc(t('end.playAgain'))}</button>
           </div>
         </div>
       </div>
@@ -5090,34 +5087,42 @@ const GameUI = (() => {
       return;
     }
     const { src, title, subtitle, gallery, index } = uiState.lightbox;
+    const state = GameEngine.getState();
+    const playerCount = state ? state.players.length : setupState.playerCount;
+    // 依當前語系自動補齊對應卡牌的繁／簡／英名稱、分類與純文字效果，確保非繁中玩家可無障礙閱讀 39 張原卡
+    const localizedMeta = typeof I18N !== 'undefined' ? I18N.describeCardByImage(src, playerCount) : null;
+    const displayTitle = localizedMeta ? localizedMeta.title : title;
+    const displayCategory = localizedMeta ? localizedMeta.category : '';
+    const displaySubtitle = localizedMeta && localizedMeta.subtitle ? localizedMeta.subtitle : subtitle;
     const hasNav = Array.isArray(gallery) && gallery.length > 1;
     lightboxRoot.innerHTML = `
-      <div class="lightbox-backdrop" id="lightbox-backdrop" role="dialog" aria-modal="true" aria-label="${esc(title)}">
-        <button type="button" class="lightbox-close-corner" id="btn-close-lightbox-top" aria-label="關閉大圖">✕</button>
+      <div class="lightbox-backdrop" id="lightbox-backdrop" role="dialog" aria-modal="true" aria-label="${esc(displayTitle)}">
+        <button type="button" class="lightbox-close-corner" id="btn-close-lightbox-top" aria-label="${esc(t('lb.close'))}">✕</button>
 
         <div class="lightbox-stage">
           ${
             hasNav
-              ? `<button type="button" class="lightbox-nav-btn prev" id="btn-lb-prev" aria-label="上一張卡牌" title="上一張（←）">‹</button>`
+              ? `<button type="button" class="lightbox-nav-btn prev" id="btn-lb-prev" aria-label="${esc(t('lb.prev'))}" title="${esc(t('lb.prev'))}">‹</button>`
               : ''
           }
           <div class="card-frame lightbox-card">
-            ${cardImgHtml(src, title)}
+            ${cardImgHtml(src, displayTitle)}
           </div>
           ${
             hasNav
-              ? `<button type="button" class="lightbox-nav-btn next" id="btn-lb-next" aria-label="下一張卡牌" title="下一張（→）">›</button>`
+              ? `<button type="button" class="lightbox-nav-btn next" id="btn-lb-next" aria-label="${esc(t('lb.next'))}" title="${esc(t('lb.next'))}">›</button>`
               : ''
           }
         </div>
 
         <div class="lightbox-caption">
           <div class="lightbox-caption-text">
-            <span class="lightbox-title">${esc(title)}</span>
+            ${displayCategory ? `<span class="lightbox-cat-pill">${esc(displayCategory)}</span>` : ''}
+            <span class="lightbox-title">${esc(displayTitle)}</span>
             ${hasNav ? `<span class="lightbox-counter">${index + 1} / ${gallery.length}</span>` : ''}
           </div>
-          ${subtitle ? `<div class="lightbox-subtitle">${esc(subtitle)}</div>` : ''}
-          <button type="button" class="btn-gold btn-sm" id="btn-close-lightbox">✕ 關閉（ESC）</button>
+          ${displaySubtitle ? `<div class="lightbox-subtitle">${esc(displaySubtitle)}</div>` : ''}
+          <button type="button" class="btn-gold btn-sm" id="btn-close-lightbox">${esc(t('lb.close'))}</button>
         </div>
       </div>
     `;
@@ -5282,7 +5287,7 @@ const GameUI = (() => {
             .filter((p) => p.id === initiator.id || !declinedSet.has(p.id))
             .reduce((s, p) => s + p.clues, 0);
           if (otherPool >= req.needed) {
-            pushActionToast(`✋「${evt.donorName}」拒絕提供線索，可改向其他隊友求助或取消推進。`, 'danger');
+            pushActionToast(t('clue.declinedToast', { name: evt.donorName }), 'danger');
           }
         }
       }
@@ -5304,6 +5309,34 @@ const GameUI = (() => {
       }
     }
   });
+
+  // 即時語系切換訂閱：在不重置對局進度、不刷新頁面的前提下同步重繪全部介面、說明書、圖鑑、彈窗與日誌
+  if (typeof I18N !== 'undefined' && I18N.subscribe) {
+    I18N.subscribe(() => {
+      setupState.names = setupState.names.map((name) => I18N.localizeDefaultName(name));
+      if (typeof GameEngine.syncLocalizedNames === 'function') {
+        GameEngine.syncLocalizedNames();
+      }
+      const st = GameEngine.getState();
+      if (currentScreen === 'game' && st) {
+        renderGame(st);
+      } else if (currentScreen === 'setup') {
+        renderSetup();
+      } else {
+        renderTitle();
+      }
+      if (manualState.open) {
+        renderManualDrawer();
+      }
+      if (uiState.codexCategory) {
+        renderCodexOverlay();
+      }
+      if (uiState.lightbox) {
+        renderLightbox();
+      }
+      syncAudioButtonsUI();
+    });
+  }
 
   SoundFX.onChange(syncAudioButtonsUI);
   GameEngine.subscribe(renderGame);

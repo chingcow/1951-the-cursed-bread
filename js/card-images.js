@@ -12,6 +12,17 @@ const SCENE_IMAGES = {
 };
 
 /**
+ * 多語系卡圖資料夾路徑預留常數（保留既有 39 張繁體原圖為預設；
+ * 日後若補齊簡體或英文卡圖資料夾，例如 './assets/cards-zh-hans/' 或 './assets/cards-en/'，
+ * 填入路徑即可依語言自動切換，缺圖時自動 fallback 回原始 './assets/cards/' 原圖）
+ */
+const CARD_IMAGE_LOCALE_PATHS = {
+  'zh-Hant': './assets/cards/',
+  'zh-Hans': null,
+  en: null,
+};
+
+/**
  * 介面裝飾／頭像／棋子／骰盅集中式替換表（未上載前維持 null，自動以深色石紋 CSS/SVG 與 1951 單色調查員剪影呈現；
  * 日後只要放入圖片路徑例如 './assets/avatar_captain.png' 即可自動無縫替換）
  */

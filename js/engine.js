@@ -42,18 +42,54 @@ const GameEngine = (() => {
     return Math.floor(Math.random() * 6) + 1;
   }
 
+  function _t(key, params) {
+    return typeof I18N !== 'undefined' ? I18N.t(key, params) : key;
+  }
+
+  function _tr(text) {
+    return typeof I18N !== 'undefined' ? I18N.translatePhrase(text) : text;
+  }
+
   function addLog(text, tone = 'info', opts = {}) {
     if (!state) return;
     const entry = {
       id: uidCounter++,
       round: state.round,
       text,
+      i18nKey: opts.i18nKey || null,
+      i18nParams: opts.i18nParams || null,
       tone, // info | gold | danger | success | story
     };
+    const renderedText = entry.i18nKey && typeof I18N !== 'undefined' ? I18N.formatLogEntry(entry) : text;
+    entry.text = renderedText;
     state.logs.unshift(entry);
     if (state.logs.length > 120) state.logs.pop();
     if (!opts.silentToast) {
-      emitEvent({ type: 'action_toast', text, tone });
+      emitEvent({ type: 'action_toast', text: renderedText, tone });
+    }
+  }
+
+  function logI18n(i18nKey, i18nParams = {}, tone = 'info', opts = {}) {
+    const fallbackText = typeof I18N !== 'undefined' ? I18N.formatLogEntry({ i18nKey, i18nParams }) : i18nKey;
+    addLog(fallbackText, tone, { ...opts, i18nKey, i18nParams });
+  }
+
+  function syncLocalizedNames() {
+    if (!state || typeof I18N === 'undefined') return;
+    for (const p of state.players) {
+      p.name = I18N.localizeDefaultName(p.name);
+    }
+    if (state.lastRollSummary) {
+      state.lastRollSummary.playerName = I18N.localizeDefaultName(state.lastRollSummary.playerName);
+      if (state.lastRollSummary.locationId && LOCATION_DEFS[state.lastRollSummary.locationId]) {
+        state.lastRollSummary.locationName = LOCATION_DEFS[state.lastRollSummary.locationId].shortName;
+      }
+    }
+    // 同步既有日誌的即時文字欄位
+    for (const entry of state.logs) {
+      if (entry.i18nKey) {
+        entry.text = I18N.formatLogEntry(entry);
+      }
     }
   }
 
@@ -200,10 +236,20 @@ const GameEngine = (() => {
 
     const humanCount = players.filter((p) => !p.isAI).length;
     const aiCount = players.length - humanCount;
-    const modeDesc = aiCount > 0 ? `（${humanCount} 真人 ＋ ${aiCount} 智能 AI）` : `（${humanCount} 真人本機輪流）`;
 
-    addLog(`調查開始！共 ${n} 名玩家${modeDesc}，共同牌庫 ${state.deck.length} 張，全員位於【聖心市立醫院】。`, 'story');
-    addLog(`由隊長「${players[capIdx].name}」${players[capIdx].isAI ? '（AI）' : ''}擔任先手。`, 'gold');
+    logI18n(
+      'log.start',
+      {
+        n,
+        modeType: aiCount > 0 ? 'hybrid' : 'hotseat',
+        humanCount,
+        aiCount,
+        deck: state.deck.length,
+        locId: 'hospital',
+      },
+      'story'
+    );
+    logI18n('log.firstTurn', { name: players[capIdx].name, isAI: players[capIdx].isAI }, 'gold');
 
     // 翻開階段一任務卡
     state.pendingModals.push({ type: 'stage', stage: 1 });
@@ -252,14 +298,18 @@ const GameEngine = (() => {
     player.apPenaltyNext = 0;
     player.ap = Math.max(0, baseAp);
 
-    addLog(`── 第 ${state.round} 輪：輪到「${player.name}」${player.isAI ? '（AI）' : ''}行動（AP: ${player.ap}）──`, 'gold');
+    const limit = getHandLimit(player);
+    logI18n(
+      'log.turnHeader',
+      { round: state.round, name: player.name, isAI: player.isAI, ap: player.ap, limit },
+      'gold'
+    );
 
     // 開始階段：手牌未達上限時抽 1 牌
-    const limit = getHandLimit(player);
     if (player.hand.length < limit) {
       drawCard(player.id, { reason: '回合開始抽牌', causePlayerId: player.id });
     } else {
-      addLog(`「${player.name}」手牌已達目前上限（${player.hand.length}/${limit}），略過回合開始抽牌。`, 'info');
+      logI18n('log.handLimitSkip', { name: player.name, limit }, 'info');
     }
 
     // 僅在「2 名以上真人輪流」且輪到真人時，顯示交接遮蔽避免同螢幕偷看
@@ -298,7 +348,7 @@ const GameEngine = (() => {
     if (state.lockdownRoundsLeft > 0) {
       state.lockdownRoundsLeft -= 1;
       if (state.lockdownRoundsLeft === 0) {
-        addLog('【封鎖與戒嚴】效果已於本輪結束時解除。', 'info');
+        addLog(_tr('【封鎖與戒嚴】效果已於本輪結束時解除。'), 'info');
       }
     }
 
@@ -315,7 +365,7 @@ const GameEngine = (() => {
       nextIdx = (nextIdx + 1) % total;
       stepped++;
       if (stepped > total) {
-        triggerEnding(2, '已無可繼續行動的玩家');
+        triggerEnding(2, '所有調查員均已陣亡或離場');
         emit();
         return;
       }
@@ -344,22 +394,20 @@ const GameEngine = (() => {
     state.deckExhaustCount += 1;
     const n = state.players.length;
     if (n <= 2) {
-      addLog('共同牌庫第 1 次抽乾（1～2 人局上限）！', 'danger');
-      triggerEnding(2, '1～2 人局共同牌庫第 1 次抽乾');
+      triggerEnding(2, '共同牌庫抽乾（1–2 人局第 1 次抽乾即觸發結局 2）');
       return false;
     }
     if (state.deckExhaustCount === 1) {
       if (state.discardPile.length === 0) {
-        triggerEnding(2, '共同牌庫抽乾且棄牌堆無牌可洗混');
+        triggerEnding(2, '共同牌庫第 2 次抽乾，時間耗盡觸發結局 2');
         return false;
       }
       state.deck = shuffle(state.discardPile);
       state.discardPile = [];
-      addLog(`共同牌庫第 1 次抽乾！已將棄牌堆洗混重組（剩餘 ${state.deck.length} 張）。第 2 次抽乾將觸發結局 2。`, 'danger');
+      logI18n('log.deckReshuffle', { count: state.deck.length }, 'danger');
       return true;
     }
-    addLog('共同牌庫第 2 次抽乾（3～4 人局上限）！', 'danger');
-    triggerEnding(2, '3～4 人局共同牌庫第 2 次抽乾');
+    triggerEnding(2, '共同牌庫第 2 次抽乾，時間耗盡觸發結局 2');
     return false;
   }
 
@@ -380,7 +428,7 @@ const GameEngine = (() => {
       handleWeaknessDrawn(card, player, opts.causePlayerId || getActivePlayer().id, opts.reason || '抽牌');
     } else {
       player.hand.push(card);
-      addLog(`「${player.name}」抽了 1 張牌（${opts.reason || '抽牌'}）。`, 'info');
+      logI18n('log.drawCard', { name: player.name, reason: opts.reason || '抽牌' }, 'info');
       emitEvent({
         type: 'card_drawn',
         playerId: player.id,
@@ -390,11 +438,9 @@ const GameEngine = (() => {
     }
 
     if (deckNowEmpty && state.phase === 'playing') {
-      // 若為弱點卡，先讓牌庫重組（3-4人第1次）；若達觸發結局上限，於弱點結算後或立刻觸發結局2
       if (state.players.length >= 3 && state.deckExhaustCount === 0) {
         handleDeckExhausted();
       } else {
-        // 標記待觸發抽乾結局（若剛好沒弱點彈窗就直接觸發，有弱點則保留提示）
         handleDeckExhausted();
       }
     }
@@ -415,25 +461,34 @@ const GameEngine = (() => {
 
     // 隊長同地承傷規則：除非明確指定隊長已死或跳過
     const captainAtLoc = opts.snapshotCaptainLocation || (captain && !captain.dead ? captain.location : null);
-    if (
+    const redirected =
       captain &&
       !captain.dead &&
       !captain.escaped &&
       target.id !== captain.id &&
-      captainAtLoc === target.location
-    ) {
+      captainAtLoc === target.location;
+
+    if (redirected) {
       actualVictim = captain;
-      addLog(
-        `🛡️ 因與隊長同地，${target.name} 來自「${sourceDesc}」的 ${amount} 點傷害改由隊長「${captain.name}」承受！`,
-        'danger'
-      );
-    } else {
-      addLog(`🩸「${actualVictim.name}」受到 ${amount} 點傷害（${sourceDesc}）。`, 'danger');
     }
 
     const hpBefore = actualVictim.hp;
     actualVictim.hp = Math.max(0, actualVictim.hp - amount);
     actualVictim.stats.damageTaken += Math.max(0, hpBefore - actualVictim.hp);
+
+    if (redirected) {
+      logI18n(
+        'log.dmgRedirect',
+        { cap: captain.name, target: target.name, locId: target.location, amt: amount, source: sourceDesc },
+        'danger'
+      );
+    } else {
+      logI18n(
+        'log.dmgTake',
+        { target: actualVictim.name, amt: amount, source: sourceDesc, hp: actualVictim.hp, maxHp: actualVictim.maxHp },
+        'danger'
+      );
+    }
 
     if (actualVictim.hp <= 0 && !actualVictim.dead) {
       handlePlayerDeath(actualVictim, sourceDesc, causePlayerId);
@@ -459,18 +514,16 @@ const GameEngine = (() => {
 
     // 死亡掉落線索至當前地點
     if (player.clues > 0) {
-      state.locations[player.location].droppedClues += player.clues;
-      addLog(
-        `💀「${player.name}」陣亡（${sourceDesc}）！身上 ${player.clues} 個線索掉落於【${LOCATION_DEFS[player.location].name}】。`,
-        'danger'
-      );
+      const dropped = player.clues;
+      state.locations[player.location].droppedClues += dropped;
       player.clues = 0;
+      logI18n('log.deathDrop', { name: player.name, source: sourceDesc, clues: dropped, locId: player.location }, 'danger');
     } else {
-      addLog(`💀「${player.name}」陣亡（${sourceDesc}）！`, 'danger');
+      logI18n('log.deathPlain', { name: player.name, source: sourceDesc }, 'danger');
     }
 
     if (!wasAlreadyAchieved) {
-      addLog('🐙 場上已有調查員陣亡（不論死因來源）——【古神的狂信徒】已達成勝利要求！', 'danger');
+      logI18n('log.cultistAchieved', {}, 'danger');
     }
 
     // 陣亡者手牌移入棄牌堆，並清理任何指向該已陣亡玩家的待處理彈窗或線索索取，避免卡死或黑屏
@@ -487,7 +540,7 @@ const GameEngine = (() => {
     }
 
     if (player.isCaptain) {
-      addLog('⚠️ 隊長已陣亡！同地承傷／治療轉移失效，但遊戲仍可繼續推進結局 1。', 'danger');
+      logI18n('log.captainDead', {}, 'danger');
     }
 
     // 檢查階段一→階段二是否因非隊長陣亡而滿足集合條件
@@ -503,27 +556,35 @@ const GameEngine = (() => {
 
     let actualTarget = target;
     const captain = getCaptain();
-    if (
+    const redirected =
       captain &&
       !captain.dead &&
       !captain.escaped &&
       target.id !== captain.id &&
-      captain.location === target.location
-    ) {
+      captain.location === target.location;
+    if (redirected) {
       actualTarget = captain;
-      addLog(
-        `🛡️ 因與隊長同地，依同地治療規則改由隊長「${captain.name}」接受治療（${sourceDesc}）。`,
-        'info'
-      );
     }
 
     const before = actualTarget.hp;
     actualTarget.hp = Math.min(actualTarget.maxHp, actualTarget.hp + amount);
     const healed = actualTarget.hp - before;
     if (healed > 0) {
-      addLog(`💚「${actualTarget.name}」回復 ${healed} 點生命（${actualTarget.hp}/${actualTarget.maxHp}，${sourceDesc}）。`, 'success');
+      if (redirected) {
+        logI18n(
+          'log.healRedirect',
+          { cap: captain.name, target: target.name, locId: target.location, amt: healed, source: sourceDesc, hp: actualTarget.hp, maxHp: actualTarget.maxHp },
+          'success'
+        );
+      } else {
+        logI18n(
+          'log.healSelf',
+          { target: actualTarget.name, amt: healed, source: sourceDesc, hp: actualTarget.hp, maxHp: actualTarget.maxHp },
+          'success'
+        );
+      }
     } else {
-      addLog(`「${actualTarget.name}」生命已滿（${actualTarget.hp}/${actualTarget.maxHp}）。`, 'info');
+      logI18n('log.healFull', { target: actualTarget.name }, 'info');
     }
     return healed;
   }
@@ -550,7 +611,7 @@ const GameEngine = (() => {
             const before = captain.hp;
             captain.hp = Math.min(captain.maxHp, captain.hp + 1);
             if (captain.hp > before) {
-              addLog(`🏥 階段一醫院獎勵：全隊累積達 ${state.stage1CluesGained} 線索，隊長「${captain.name}」回復 1 點生命！`, 'success');
+              logI18n('log.stage1CapHeal', {}, 'success');
             }
           }
         }
@@ -558,7 +619,7 @@ const GameEngine = (() => {
     }
     if (gained > 0) {
       player.stats.cluesGained += gained;
-      addLog(`🔍「${player.name}」獲得 ${gained} 個線索（${sourceDesc}，現持 ${player.clues} 個）。`, 'gold');
+      logI18n('log.clueGain', { name: player.name, count: gained, source: sourceDesc, total: player.clues }, 'gold');
     }
     return gained;
   }
@@ -630,12 +691,8 @@ const GameEngine = (() => {
     if (check.usesIgnoreCharge) {
       player.ignoreRestrictionCharges = Math.max(0, player.ignoreRestrictionCharges - 1);
     }
-    const fromName = LOCATION_DEFS[player.location].name;
     player.location = destId;
-    addLog(
-      `🚶「${player.name}」從【${fromName}】移動至【${LOCATION_DEFS[destId].name}】（消耗 ${check.cost} AP${check.usesIgnoreCharge ? '，使用暗巷捷徑無視限制' : ''}）。`,
-      'info'
-    );
+    logI18n('log.move', { name: player.name, locId: destId, costVal: check.cost }, 'info');
 
     // 檢查是否觸發階段二（非隊長全員到達聖堂樓閣）
     if (state.stage === 1 && state.stage1Submitted) {
@@ -660,7 +717,7 @@ const GameEngine = (() => {
         return {
           stage: 1,
           needed,
-          label: `上繳 ${needed} 線索以解鎖離開醫院`,
+          label: _tr('上繳線索離開聖心市立醫院'),
         };
       }
     }
@@ -669,7 +726,7 @@ const GameEngine = (() => {
         return {
           stage: 2,
           needed,
-          label: `於醫院獻上 ${needed} 線索推進階段三`,
+          label: _tr('於聖心市立醫院獻上線索推進階段三'),
         };
       }
     }
@@ -692,7 +749,6 @@ const GameEngine = (() => {
   }
 
   function submitStageClues(contributions, opts = {}) {
-    // contributions: { [playerId]: amount }
     const req = canSubmitStageClues();
     if (!req) return false;
     const sum = Object.values(contributions).reduce((a, b) => a + (Number(b) || 0), 0);
@@ -742,12 +798,12 @@ const GameEngine = (() => {
 
     if (req.stage === 1) {
       state.stage1Submitted = true;
-      addLog(`📜 全隊已上繳 ${req.needed} 個線索，獲准離開【聖心市立醫院】！請非隊長成員（1人局為自己）前往【聖堂樓閣】推進階段二。`, 'story');
+      logI18n('log.stage1Submitted', { needed: req.needed }, 'story');
       checkStage2Trigger();
     } else if (req.stage === 2) {
       state.stage = 3;
       if (!state.unlockedStages.includes(3)) state.unlockedStages.push(3);
-      addLog(`📜 已於【聖心市立醫院】獻上 ${req.needed} 個線索！劇情推進至【階段三・瘋癲的奉獻典禮】！`, 'story');
+      logI18n('log.stage2Submitted', { needed: req.needed, stageNum: 3 }, 'story');
       state.pendingModals.push({ type: 'stage', stage: 3 });
     }
 
@@ -756,7 +812,6 @@ const GameEngine = (() => {
     return true;
   }
 
-  // 發起線索上繳／隊友線索索取流程（若動用他人線索，絕不硬扣，必先徵得該隊友同意或 AI 陣營判斷）
   function requestStageClueSubmission(contributions) {
     const req = canSubmitStageClues();
     if (!req) return { ok: false, reason: '目前無法上繳階段線索' };
@@ -774,7 +829,6 @@ const GameEngine = (() => {
       }
     }
 
-    // 僅由發起者本人提供，無需向隊友索取：直接獻上並觸發線索飛行動畫
     if (pendingDonors.length === 0) {
       const ok = submitStageClues(contributions);
       return { ok, mode: 'immediate' };
@@ -792,12 +846,6 @@ const GameEngine = (() => {
     };
 
     state.pendingModals.unshift({ type: 'clue_request' });
-    const firstDonor = getPlayer(pendingDonors[0].playerId);
-    addLog(
-      `📨「${initiator.name}」向「${firstDonor.name}」尋求 ${pendingDonors[0].amount} 個線索以推進階段任務…`,
-      'gold',
-      { silentToast: true }
-    );
     emit();
     return { ok: true, mode: 'asking' };
   }
@@ -811,15 +859,10 @@ const GameEngine = (() => {
     const initiator = getPlayer(reqObj.initiatorId);
 
     if (!accepted) {
-      // 拒絕：絕不扣除該隊友任何線索，清除請求視窗並提示改向其他隊友求助或取消
       recordDeclinedClueDonor(reqObj.initiatorId, donor.id);
       state.clueRequest = null;
       state.pendingModals = state.pendingModals.filter((m) => m.type !== 'clue_request');
-      const reasonSuffix = reason ? `（${reason}）` : '';
-      addLog(
-        `✋「${donor.name}」拒絕提供線索${reasonSuffix}，未扣除其線索；可改向其他隊友求助或取消推進。`,
-        'danger'
-      );
+      logI18n('log.clueReqDeclined', { donor: donor.name, reason: reason || '已婉拒提供' }, 'danger');
       emitEvent({
         type: 'clue_request_declined',
         initiatorId: reqObj.initiatorId,
@@ -831,7 +874,6 @@ const GameEngine = (() => {
       return true;
     }
 
-    // 接受：立即播放發光金色放大鏡從該隊友飛向左上角團隊線索條
     emitEvent({
       type: 'clue_fly_fx',
       fromPlayerId: donor.id,
@@ -839,7 +881,7 @@ const GameEngine = (() => {
       delayMs: 0,
       stage: reqObj.stage,
     });
-    addLog(`✨「${donor.name}」接受了線索索取，提供 ${current.amount} 個線索以推進任務！`, 'gold');
+    logI18n('log.clueReqAccepted', { donor: donor.name, amt: current.amount }, 'gold');
 
     reqObj.approvedDonors.push(current);
     reqObj.pendingDonors.shift();
@@ -850,7 +892,6 @@ const GameEngine = (() => {
       return true;
     }
 
-    // 全部被索取的隊友皆已同意：正式扣除並推進任務！
     const finalContributions = { ...reqObj.contributions };
     const initiatorOwnAmount = Number(finalContributions[reqObj.initiatorId]) || 0;
     state.clueRequest = null;
@@ -867,6 +908,7 @@ const GameEngine = (() => {
     if (!state) return;
     state.clueRequest = null;
     state.pendingModals = state.pendingModals.filter((m) => m.type !== 'clue_request');
+    logI18n('log.clueReqCancel', {}, 'info', { silentToast: true });
     emit();
   }
 
@@ -887,7 +929,6 @@ const GameEngine = (() => {
 
     state.stage = 2;
     if (!state.unlockedStages.includes(2)) state.unlockedStages.push(2);
-    addLog('🕯️ 眾人抵達【聖堂樓閣】，劇情推進至【階段二・閣樓低語與分歧】！醫院回血效果即日起失效。', 'story');
 
     if (n > 1 && !state.identitiesDealt) {
       const pool = shuffle(IDENTITY_POOL);
@@ -897,9 +938,9 @@ const GameEngine = (() => {
         }
       }
       state.identitiesDealt = true;
-      addLog('🎭 除隊長以外的玩家皆已秘密抽取 1 張【身分辨認卡】！請輪流點擊「秘密查看身分」確認各自勝利條件。', 'story');
     }
 
+    logI18n('log.stage2Opened', { stageNum: 2 }, 'story');
     state.pendingModals.push({ type: 'stage', stage: 2 });
   }
 
@@ -917,7 +958,7 @@ const GameEngine = (() => {
     loc.droppedClues = 0;
     player.clues += count;
     player.stats.cluesGained += count;
-    addLog(`🔎「${player.name}」花費 1 AP 拾取了掉落於【${LOCATION_DEFS[player.location].name}】的 ${count} 個線索。`, 'gold');
+    logI18n('log.pickup', { name: player.name, locId: player.location, amt: count }, 'gold');
     emit();
     return true;
   }
@@ -943,10 +984,7 @@ const GameEngine = (() => {
     player.ap -= 1;
     player.clues = 0;
     player.escaped = true;
-    addLog(
-      `🏃‍♂️ 身分揭曉！「${player.name}」竟是【偏執的記錄者】！在【村郊祭壇】帶著 ${takenClues} 個線索獨自逃離（該批線索移出遊戲），達成個人勝利！`,
-      'story'
-    );
+    logI18n('log.chronEscape', { name: player.name, clues: takenClues }, 'story');
 
     if (!checkGameOverConditions()) {
       // 記錄者逃離後直接結束其回合，輪到下一位玩家
@@ -994,27 +1032,26 @@ const GameEngine = (() => {
 
     // 最高優先級：3D6 擲出三個 6（王炸）直接判定成功，不受任何高門檻、特殊條件或負面修正牌覆蓋
     if (isJackpot3D6(dice)) {
-      const locBonusNotes = {
-        bakery: '王炸！3 個 6 · 直接通過檢定（同時觸發麵包坊獎勵：額外多獲 1 線索）',
-        mill: '王炸！3 個 6 · 直接通過檢定（同時觸發磨坊獎勵：額外獲得 +1 AP）',
-        inn: '王炸！3 個 6 · 直接通過檢定（成功可檢視牌庫頂 2 張牌：1 保留、1 棄掉）',
-        townhall: '王炸！3 個 6 · 直接通過檢定（成功可分配 2 點治療給任意地點的隊友）',
-        belltower: '王炸！3 個 6 · 直接通過檢定（成功可二選一：本回合免費移動 或 治療 1 傷）',
-      };
+      const jpCond = _t('roll.cond.jackpot');
+      const extraBonus = ['bakery', 'mill', 'inn', 'townhall', 'belltower'].includes(roll.locationId)
+        ? `${jpCond} (${_t(`roll.bonus.${roll.locationId}`)})`
+        : jpCond;
       return {
         rawSum,
         totalSum,
         pass: true,
         jackpot: true,
         jackpotAutoPass: true,
-        conditionText: '王炸！3 個 6 · 直接通過檢定',
-        bonusNote: locBonusNotes[roll.locationId] || '王炸！3 個 6 · 直接通過檢定',
+        conditionText: jpCond,
+        bonusNote: extraBonus,
         bakeryExtraClue: roll.locationId === 'bakery',
         millExtraAp: roll.locationId === 'mill',
       };
     }
 
     const jackpot = isTriple6(dice);
+    const modPlusStr = mod ? _t('roll.modPlus') : '';
+    const modMinusStr = mod ? _t('roll.modMinus') : '';
 
     let pass = false;
     let conditionText = '';
@@ -1026,61 +1063,61 @@ const GameEngine = (() => {
       case 'hospital': {
         const target = 11 + mod;
         pass = totalSum >= target;
-        conditionText = `總和 ≥ ${target}${mod ? '（含視線扭曲 +2）' : ''}`;
+        conditionText = _t('roll.cond.hospital', { target, mod: modPlusStr });
         break;
       }
       case 'attic': {
         const maxSum = 15 - mod;
         pass = hasPair(dice) && totalSum <= maxSum;
-        conditionText = `擲出一對且總和 ≤ ${maxSum}${mod ? '（含視線扭曲 -2）' : ''}`;
+        conditionText = _t('roll.cond.attic', { maxSum, mod: modMinusStr });
         break;
       }
       case 'bakery': {
         const target = 12 + mod;
         const straight = isStraight3(dice);
         pass = totalSum >= target || straight;
-        conditionText = `總和 ≥ ${target} 或順子${mod ? '（含視線扭曲 +2）' : ''}`;
+        conditionText = _t('roll.cond.bakery', { target, mod: modPlusStr });
         if (pass && (jackpot || totalSum >= target + 4)) {
           bakeryExtraClue = true;
-          bonusNote = '觸發麵包坊獎勵：額外多獲 1 線索！';
+          bonusNote = _t('roll.bonus.bakery');
         }
         break;
       }
       case 'mill': {
         const target = 14 + mod;
         pass = totalSum >= target;
-        conditionText = `總和 ≥ ${target}${mod ? '（含視線扭曲 +2）' : ''}`;
+        conditionText = _t('roll.cond.mill', { target, mod: modPlusStr });
         if (pass && totalSum > 15) {
           millExtraAp = true;
-          bonusNote = '觸發磨坊獎勵：總和 > 15，額外獲得 +1 AP！';
+          bonusNote = _t('roll.bonus.mill');
         }
         break;
       }
       case 'inn': {
         const target = 10 + mod;
         pass = hasPair(dice) && totalSum > target;
-        conditionText = `擲出一對且總和 > ${target}${mod ? '（含視線扭曲 +2）' : ''}`;
-        if (pass) bonusNote = '成功可檢視牌庫頂 2 張牌（1 保留、1 棄掉）';
+        conditionText = _t('roll.cond.inn', { target, mod: modPlusStr });
+        if (pass) bonusNote = _t('roll.bonus.inn');
         break;
       }
       case 'townhall': {
         const target = 15 + mod;
         pass = isThreeOfAKind(dice) || totalSum > target;
-        conditionText = `三粒相同，或總和 > ${target}${mod ? '（含視線扭曲 +2）' : ''}`;
-        if (pass) bonusNote = '成功可分配 2 點治療給任意地點的隊友';
+        conditionText = _t('roll.cond.townhall', { target, mod: modPlusStr });
+        if (pass) bonusNote = _t('roll.bonus.townhall');
         break;
       }
       case 'belltower': {
         const target = 9 + mod;
         pass = totalSum > target && isStraight3(dice);
-        conditionText = `總和 > ${target} 且擲出順子${mod ? '（含視線扭曲 +2）' : ''}`;
-        if (pass) bonusNote = '成功可二選一：本回合免費移動 或 治療 1 傷';
+        conditionText = _t('roll.cond.belltower', { target, mod: modPlusStr });
+        if (pass) bonusNote = _t('roll.bonus.belltower');
         break;
       }
       case 'altar': {
         pass = isThreeOfAKind(dice);
-        conditionText = '4D6 至少 3 粒數字相同';
-        if (pass) bonusNote = '成功阻止奉獻典禮，推進結局 1！';
+        conditionText = _t('roll.cond.altar');
+        if (pass) bonusNote = _t('roll.bonus.altar');
         break;
       }
     }
@@ -1106,12 +1143,12 @@ const GameEngine = (() => {
 
     const loc = state.locations[locId];
     if (player.ap < 1) {
-      addLog('AP 不足，無法搜證。', 'danger');
+      addLog(_t('act.tipNoAp'), 'danger');
       emit();
       return false;
     }
     if (loc.clues <= 0) {
-      addLog(`【${LOCATION_DEFS[locId].name}】已無剩餘線索可搜證。`, 'danger');
+      addLog(_t('act.tipNoClues'), 'danger');
       emit();
       return false;
     }
@@ -1131,22 +1168,22 @@ const GameEngine = (() => {
       saboteurId: null,
     };
 
-    addLog(`🎲「${player.name}」於【${LOCATION_DEFS[locId].name}】進行 3D6 搜證，擲出 [${dice.join(', ')}]！`, 'info');
+    logI18n('log.searchRoll', { name: player.name, locId, dice: dice.join(', ') }, 'info');
     emitEvent({ type: 'roll_started', kind: 'search', playerId: player.id, isAI: player.isAI, locationId: locId, dice: [...dice] });
     emit();
     return true;
   }
 
   function canStartAltarRoll() {
-    if (!state || state.phase !== 'playing' || state.stage !== 3) return { ok: false, reason: '須推進至階段三' };
+    if (!state || state.phase !== 'playing' || state.stage !== 3) return { ok: false, reason: _tr('須推進至階段三才可進行祭壇檢定') };
     const player = getActivePlayer();
-    if (player.location !== 'altar') return { ok: false, reason: '須位於【村郊祭壇】' };
-    if (player.ap < 1) return { ok: false, reason: 'AP 不足' };
+    if (player.location !== 'altar') return { ok: false, reason: _tr('目前不在【村郊祭壇】') };
+    if (player.ap < 1) return { ok: false, reason: _tr('AP 不足（需 1 AP）') };
     const coLocatedClues = getLivingActivePlayers()
       .filter((p) => p.location === 'altar')
       .reduce((s, p) => s + p.clues, 0);
     if (player.clues < 2 && coLocatedClues < 2) {
-      return { ok: false, reason: '線索不足（需消耗 2 個線索）' };
+      return { ok: false, reason: _tr('手持線索不足 2 個') };
     }
     return { ok: true, needsPool: player.clues < 2 };
   }
@@ -1155,7 +1192,7 @@ const GameEngine = (() => {
     if (state.phase !== 'playing' || state.activeRoll || hasBlockingModal()) return false;
     const check = canStartAltarRoll();
     if (!check.ok) {
-      addLog(`無法於祭壇擲骰：${check.reason}`, 'danger');
+      addLog(check.reason, 'danger');
       emit();
       return false;
     }
@@ -1192,7 +1229,7 @@ const GameEngine = (() => {
       saboteurId: null,
     };
 
-    addLog(`🕯️「${player.name}」於【村郊祭壇】消耗 1 AP 與 2 線索擲出 4D6：[${dice.join(', ')}]！`, 'story');
+    logI18n('log.altarRoll', { name: player.name, dice: dice.join(', ') }, 'story');
     emitEvent({ type: 'roll_started', kind: 'altar', playerId: player.id, isAI: player.isAI, locationId: 'altar', dice: [...dice] });
     emit();
     return true;
@@ -1312,6 +1349,7 @@ const GameEngine = (() => {
     state.activeRoll = null;
     state.lastRollSummary = {
       playerName: player.name,
+      locationId: locId,
       locationName: locDef.shortName,
       dice: [...roll.dice],
       sumBonus: roll.sumBonus,
@@ -1337,15 +1375,12 @@ const GameEngine = (() => {
     // 1. 王炸規則：原始或調整後湊出 6-6-6 -> 直接通過檢定，並額外獲 1 線索 + 抽 1 牌
     const hadRawJackpot = isTriple6(roll.rawDice);
     if (evalRes.jackpotAutoPass) {
-      addLog(
-        `✨ 王炸！3 個 6 · 直接通過檢定（「${player.name}」於【${locDef.name}】[${roll.dice.join(', ')}]）`,
-        'gold'
-      );
+      logI18n('log.jackpotPass', { name: player.name, locId, dice: roll.dice.join(', ') }, 'gold');
     }
     if ((hadRawJackpot || evalRes.jackpot) && !roll.jackpotAwarded) {
       roll.jackpotAwarded = true;
       player.stats.jackpotCount += 1;
-      addLog(`✨ 王炸（6-6-6）額外獎勵：「${player.name}」直接獲得 1 線索並抽 1 張牌！`, 'gold');
+      logI18n('log.jackpotBonus', { name: player.name }, 'gold');
       if (!player.dead) {
         const fromLoc = state.locations[locId].clues > 0 ? locId : null;
         grantClue(player, 1, fromLoc, '王炸 6-6-6');
@@ -1354,20 +1389,22 @@ const GameEngine = (() => {
     }
 
     // 2. 依地點結算成功／失敗
+    const bonusPart = roll.sumBonus ? ` ${roll.sumBonus > 0 ? '+' : ''}${roll.sumBonus}` : '';
     if (roll.kind === 'altar') {
       if (evalRes.pass) {
         player.stats.altarSuccess = true;
-        addLog(`🌟 祭壇 4D6 檢定成功（[${roll.dice.join(', ')}]）！成功阻止奉獻典禮，推進結局 1！`, 'success');
+        logI18n('log.altarSuccess', { dice: roll.dice.join(', ') }, 'success');
         triggerEnding(1, '於【村郊祭壇】成功擲出 4D6 至少 3 粒相同，阻止奉獻典禮');
         emit();
         return;
       } else {
-        addLog(`❌ 祭壇 4D6 檢定失敗（[${roll.dice.join(', ')}]），消耗的 2 個線索不予退還。`, 'danger');
+        logI18n('log.altarFail', { dice: roll.dice.join(', ') }, 'danger');
       }
     } else if (evalRes.pass) {
       if (!evalRes.jackpotAutoPass) {
-        addLog(
-          `✅「${player.name}」於【${locDef.name}】搜證成功（[${roll.dice.join(', ')}]${roll.sumBonus ? ` ${roll.sumBonus > 0 ? '+' : ''}${roll.sumBonus}` : ''} = ${evalRes.totalSum}）！`,
+        logI18n(
+          'log.searchPass',
+          { name: player.name, locId, dice: roll.dice.join(', '), bonus: bonusPart, total: evalRes.totalSum },
           'success'
         );
       }
@@ -1382,7 +1419,7 @@ const GameEngine = (() => {
           drawCard(player.id, { reason: '聖堂樓閣搜證獎勵', causePlayerId: player.id });
         } else if (locId === 'mill' && evalRes.millExtraAp) {
           player.ap += 1;
-          addLog(`⚙️ 水車磨坊獎勵：「${player.name}」額外獲得 +1 AP！`, 'gold');
+          logI18n('log.millBonus', { name: player.name }, 'gold');
         } else if (locId === 'inn') {
           openInnPeek(player.id);
         } else if (locId === 'townhall') {
@@ -1393,8 +1430,9 @@ const GameEngine = (() => {
       }
     } else {
       const causeId = roll.saboteurId || player.id;
-      addLog(
-        `❌「${player.name}」於【${locDef.name}】搜證失敗（[${roll.dice.join(', ')}]${roll.sumBonus ? ` ${roll.sumBonus > 0 ? '+' : ''}${roll.sumBonus}` : ''} = ${evalRes.totalSum}）。`,
+      logI18n(
+        'log.searchFail',
+        { name: player.name, locId, dice: roll.dice.join(', '), bonus: bonusPart, total: evalRes.totalSum },
         'danger'
       );
 
@@ -1402,7 +1440,7 @@ const GameEngine = (() => {
         if (!player.dead && player.hand.length > 0) {
           state.pendingModals.push({ type: 'discard_excess', playerId: player.id, required: 1, reason: '聖堂樓閣搜證失敗懲罰' });
         } else {
-          addLog(`「${player.name}」無手牌可棄。`, 'info');
+          logI18n('log.noHandDiscard', { name: player.name }, 'info');
         }
       } else if (locId === 'townhall') {
         // 鎮公所失敗：所有玩家各受 1 傷（與隊長同地者改由隊長承受）
@@ -1435,12 +1473,7 @@ const GameEngine = (() => {
       if (state.deck.length > 0) peekCards.push(state.deck.pop());
     }
     if (peekCards.length === 0) return;
-    if (peekCards.length === 1) {
-      // 只剩 1 張時仍讓玩家看到並保留
-      state.pendingModals.push({ type: 'inn_peek', playerId, cards: peekCards });
-    } else {
-      state.pendingModals.push({ type: 'inn_peek', playerId, cards: peekCards });
-    }
+    state.pendingModals.push({ type: 'inn_peek', playerId, cards: peekCards });
   }
 
   function resolveInnPeek(keepUid) {
@@ -1453,17 +1486,16 @@ const GameEngine = (() => {
       if (card.uid === keepUid) {
         const def = CARD_DEFS[card.cardId];
         if (def.category === 'weakness') {
-          handleWeaknessDrawn(card, player, player.id, '旅店閣樓保留');
+          handleWeaknessDrawn(card, player, player.id, '旅店秘密閣樓保留');
         } else {
           player.hand.push(card);
-          addLog(`🗝️「${player.name}」於旅店閣樓保留了 1 張牌，其餘棄入棄牌堆。`, 'info');
+          logI18n('log.innKeep', { name: player.name }, 'info');
         }
       } else {
         state.discardPile.push(card);
       }
     }
 
-    // 若剛剛把牌庫抽到 0，檢查抽乾
     if (state.deck.length === 0 && state.phase === 'playing') {
       handleDeckExhausted();
     }
@@ -1476,7 +1508,7 @@ const GameEngine = (() => {
     const idx = state.pendingModals.findIndex((m) => m.type === 'townhall_heal');
     if (idx === -1) return;
     const modal = state.pendingModals[idx];
-    applyHeal(targetId, 1, '鎮公所電報室搜證獎勵');
+    applyHeal(targetId, 1, '鎮公所治療分配');
     modal.remaining -= 1;
     if (modal.remaining <= 0) {
       state.pendingModals.splice(idx, 1);
@@ -1499,9 +1531,9 @@ const GameEngine = (() => {
 
     if (choice === 'freemove') {
       player.freeMoveThisTurn = true;
-      addLog(`🔔 鐘樓獎勵：「${player.name}」本回合移動不消耗 AP！`, 'gold');
+      logI18n('log.btMove', { name: player.name }, 'gold');
     } else {
-      applyHeal(player.id, 1, '鐘樓與地下聖堂搜證獎勵');
+      applyHeal(player.id, 1, '鐘樓與地下聖堂獎勵');
     }
     emit();
   }
@@ -1568,41 +1600,41 @@ const GameEngine = (() => {
         break;
       case 'self_adrenaline':
         player.ap += 1;
-        addLog(`⚡「${player.name}」打出【腎上腺素爆發】，獲得 +1 AP（現有 ${player.ap} AP）！`, 'gold');
+        logI18n('log.playAdrenaline', { name: player.name, ap: player.ap }, 'gold');
         break;
       case 'self_calm_search':
-        addLog(`🔎「${player.name}」打出【冷靜搜查】，從共同牌庫額外抽 1 張牌。`, 'info');
+        logI18n('log.playCalm', { name: player.name }, 'info');
         drawCard(player.id, { reason: '冷靜搜查', causePlayerId: player.id });
         break;
       case 'self_shortcut':
         player.freeMoveThisTurn = true;
         player.ignoreRestrictionCharges += 1;
-        addLog(`🗝️「${player.name}」打出【暗巷捷徑】：本回合移動 0 AP，且可無視 1 次地點移動限制（隊長禁入聖堂樓閣除外）！`, 'gold');
+        logI18n('log.playShortcut', { name: player.name }, 'gold');
         break;
       case 'help_firstaid':
-        addLog(`🩹「${player.name}」對「${target.name}」使用【幫助卡牌・急救包】！`, 'success');
-        applyHeal(target.id, 2, `${player.name} 的急救包`);
+        logI18n('log.playFirstAid', { name: player.name, target: target.name }, 'success');
+        applyHeal(target.id, 2, '幫助卡牌・急救包');
         break;
       case 'help_burden':
         if (target.id === player.id) {
           target.ap += 1;
-          addLog(`🤝「${player.name}」使用【分擔重擔】，本回合獲得 +1 AP！`, 'gold');
+          logI18n('log.playBurdenSelf', { name: player.name }, 'gold');
         } else {
           target.pendingBonusAp += 1;
-          addLog(`🤝「${player.name}」對「${target.name}」使用【分擔重擔】，其下回合將額外獲得 +1 AP！`, 'gold');
+          logI18n('log.playBurdenOther', { name: player.name, target: target.name }, 'gold');
         }
         break;
       case 'help_guide':
         if (target.id === player.id) {
           target.freeMoveThisTurn = true;
-          addLog(`🏮「${player.name}」使用【引路同行】，本回合移動至相鄰地點不消耗 AP！`, 'gold');
+          logI18n('log.playGuideSelf', { name: player.name }, 'gold');
         } else {
           target.freeMoveNextTurn = true;
-          addLog(`🏮「${player.name}」對「${target.name}」使用【引路同行】，其下回合移動至相鄰地點不消耗 AP！`, 'gold');
+          logI18n('log.playGuideOther', { name: player.name, target: target.name }, 'gold');
         }
         break;
       case 'help_awaken':
-        addLog(`✨「${player.name}」對「${target.name}」使用【幫助卡牌・清醒喚醒】！`, 'gold');
+        logI18n('log.playAwaken', { name: player.name, target: target.name }, 'gold');
         drawCard(target.id, { reason: '清醒喚醒', causePlayerId: player.id });
         break;
       case 'help_dispel': {
@@ -1610,17 +1642,17 @@ const GameEngine = (() => {
         if (extraOption === 'cleanse' && hasNeg) {
           if (target.visionDistorted) {
             target.visionDistorted = false;
-            addLog(`🛡️「${player.name}」使用【破除幻覺】，解除了「${target.name}」的【視線扭曲】！`, 'success');
+            logI18n('log.playDispelVision', { name: player.name, target: target.name }, 'success');
           } else if (target.apPenaltyNext > 0) {
             target.apPenaltyNext = Math.max(0, target.apPenaltyNext - 1);
-            addLog(`🛡️「${player.name}」使用【破除幻覺】，解除了「${target.name}」的【深淵回響 -1 AP】！`, 'success');
+            logI18n('log.playDispelAbyss', { name: player.name, target: target.name }, 'success');
           } else if (state.lockdownRoundsLeft > 0) {
             state.lockdownRoundsLeft = 0;
-            addLog(`🛡️「${player.name}」使用【破除幻覺】，解除了【封鎖與戒嚴】移動限制！`, 'success');
+            logI18n('log.playDispelLockdown', { name: player.name }, 'success');
           }
         } else {
           target.weaknessShield = true;
-          addLog(`🛡️「${player.name}」對「${target.name}」施加【破除幻覺】護盾：下一次弱點卡效果將無效！`, 'success');
+          logI18n('log.playDispelShield', { name: player.name, target: target.name }, 'success');
         }
         break;
       }
@@ -1633,17 +1665,14 @@ const GameEngine = (() => {
 
   // ================================
   // 弱點卡獨立狀態機（weaknessReveal）與強制結算
-  // - AI 抽到：立即結算並發送非阻斷式觀察者通知（絕不彈出阻塞確認視窗）
-  // - 真人抽到：進入獨立 state.weaknessReveal（與故事翻牌／線索索取分離），僅抽牌者顯示「確認」鍵
   // ================================
   function handleWeaknessDrawn(card, player, causePlayerId, source = '抽牌') {
     const def = CARD_DEFS[card.cardId];
-    addLog(`⚠️「${player.name}」抽到弱點卡【${def.name}】（${source}），立即亮出並生效！`, 'danger', {
+    logI18n('log.weakDrawn', { name: player.name, cardId: card.cardId, source }, 'danger', {
       silentToast: true,
     });
 
     if (player.isAI) {
-      // AI 隊友不彈出任何阻塞視窗：立即結算並對其他人發送非阻斷式展示通知（無確認鍵）
       const result = applyWeaknessCardEffect(card, player.id, causePlayerId);
       emitEvent({
         type: 'weakness_observer_notice',
@@ -1662,7 +1691,6 @@ const GameEngine = (() => {
       return;
     }
 
-    // 真人玩家抽到：進入獨立 weaknessReveal（佇列支援連抽防覆蓋）
     const revealObj = {
       id: uidCounter++,
       card,
@@ -1681,7 +1709,6 @@ const GameEngine = (() => {
       state.weaknessQueue.push(revealObj);
     }
 
-    // 同時發送事件供非抽牌端（如雙開／遠端觀察者視角）以非阻斷預覽通知顯示，無確認鍵
     emitEvent({
       type: 'weakness_human_drawn',
       id: revealObj.id,
@@ -1699,18 +1726,15 @@ const GameEngine = (() => {
 
   function applyWeaknessCardEffect(card, drawerId, causePlayerId) {
     const drawer = getPlayer(drawerId);
-    const def = CARD_DEFS[card.cardId];
     let shielded = false;
 
-    // 弱點卡先放回棄牌堆
     state.discardPile.push(card);
 
-    // 檢查單體目標是否擁有破除幻覺護盾
     const consumeShield = (p) => {
       if (p && p.weaknessShield) {
         p.weaknessShield = false;
         shielded = true;
-        addLog(`🛡️「${p.name}」身上的【破除幻覺】護盾發動，抵銷了【${def.name}】的效果！`, 'success');
+        logI18n('log.weakShielded', { name: p.name, cardId: card.cardId }, 'success');
         return true;
       }
       return false;
@@ -1719,12 +1743,12 @@ const GameEngine = (() => {
     switch (card.cardId) {
       case 'weak_burn': {
         if (!consumeShield(drawer)) {
-          applyDamage(drawer.id, 1, '弱點：體內灼燒幻覺', causePlayerId);
+          applyDamage(drawer.id, 1, '體內灼燒幻覺', causePlayerId);
           if (!drawer.dead && drawer.hand.length > 0) {
             const randIdx = Math.floor(Math.random() * drawer.hand.length);
             const dropped = drawer.hand.splice(randIdx, 1)[0];
             state.discardPile.push(dropped);
-            addLog(`🔥「${drawer.name}」因【體內灼燒幻覺】隨機棄掉了【${CARD_DEFS[dropped.cardId].name}】。`, 'danger');
+            logI18n('log.weakBurnDrop', { name: drawer.name, cardId: dropped.cardId }, 'danger');
           }
         }
         break;
@@ -1732,14 +1756,14 @@ const GameEngine = (() => {
       case 'weak_vision': {
         if (!consumeShield(drawer)) {
           drawer.visionDistorted = true;
-          addLog(`👁️「${drawer.name}」受到【視線扭曲】：本回合搜證擲骰條件難度 +2！`, 'danger');
+          logI18n('log.weakVision', { name: drawer.name }, 'danger');
         }
         break;
       }
       case 'weak_lockdown': {
         if (!consumeShield(drawer)) {
           state.lockdownRoundsLeft = Math.max(state.lockdownRoundsLeft, getLivingActivePlayers().length);
-          addLog('⛓️【封鎖與戒嚴】生效：本輪所有玩家移動至【村郊祭壇】須額外消耗 1 AP！', 'danger');
+          logI18n('log.weakLockdown', {}, 'danger');
         }
         break;
       }
@@ -1752,7 +1776,7 @@ const GameEngine = (() => {
           const capLoc = captain && !captain.dead ? captain.location : null;
           for (const t of targets) {
             if (!consumeShield(t)) {
-              applyDamage(t.id, 1, '弱點：集體歇斯底里（血量最高者）', causePlayerId, { snapshotCaptainLocation: capLoc });
+              applyDamage(t.id, 1, '弱點・集體歇斯底里', causePlayerId, { snapshotCaptainLocation: capLoc });
             }
           }
         }
@@ -1765,11 +1789,11 @@ const GameEngine = (() => {
         for (const p of getLivingActivePlayers()) {
           if (consumeShield(p)) continue;
           if (p.hand.length === 0) {
-            applyDamage(p.id, 1, '弱點：麥角與夢魔（無手牌改受傷害）', causePlayerId, { snapshotCaptainLocation: capLoc });
+            applyDamage(p.id, 1, '弱點・麥角與夢魔（無手牌改受 1 傷）', causePlayerId, { snapshotCaptainLocation: capLoc });
           } else if (p.hand.length === 1) {
             const dropped = p.hand.pop();
             state.discardPile.push(dropped);
-            addLog(`🌾「${p.name}」因【麥角與夢魔】棄掉僅有的手牌【${CARD_DEFS[dropped.cardId].name}】。`, 'danger');
+            logI18n('log.weakErgotAuto', { name: p.name, cardId: dropped.cardId }, 'danger');
           } else {
             needPickIds.push(p.id);
           }
@@ -1791,15 +1815,15 @@ const GameEngine = (() => {
             if (consumeShield(p)) continue;
             if (p.id === active.id) {
               p.ap = Math.max(0, p.ap - 1);
-              addLog(`🌀「${p.name}」因【深淵回響】本回合減少 1 AP（現剩 ${p.ap} AP）！`, 'danger');
+              logI18n('log.weakAbyssNow', { name: p.name, ap: p.ap }, 'danger');
             } else {
               p.apPenaltyNext += 1;
-              addLog(`🌀「${p.name}」因【深淵回響】下回合行動階段將減少 1 AP！`, 'danger');
+              logI18n('log.weakAbyssNext', { name: p.name }, 'danger');
             }
           }
         } else {
           if (!consumeShield(drawer)) {
-            applyDamage(drawer.id, 1, '弱點：深淵回響（尚未抽身分卡前）', causePlayerId);
+            applyDamage(drawer.id, 1, '弱點・深淵回響（尚未抽身分卡改受 1 傷）', causePlayerId);
           }
         }
         break;
@@ -1812,12 +1836,10 @@ const GameEngine = (() => {
   function confirmWeaknessReveal() {
     if (!state || !state.weaknessReveal) return false;
     const reveal = state.weaknessReveal;
-    // 先移除目前 weaknessReveal 並推進佇列，杜絕任何重入或殘留鎖定
     state.weaknessReveal = state.weaknessQueue.length > 0 ? state.weaknessQueue.shift() : null;
 
     applyWeaknessCardEffect(reveal.card, reveal.drawerId, reveal.causePlayerId);
 
-    // 若抽牌者剛死亡且正是其回合、且沒有剩餘彈窗，換下一位
     if (!checkGameOverConditions()) {
       const active = getActivePlayer();
       if (active.dead && !hasBlockingModal()) {
@@ -1830,7 +1852,6 @@ const GameEngine = (() => {
     return true;
   }
 
-  // 向下相容別名
   function confirmWeaknessModal() {
     return confirmWeaknessReveal();
   }
@@ -1845,7 +1866,7 @@ const GameEngine = (() => {
 
     const dropped = p.hand.splice(cIdx, 1)[0];
     state.discardPile.push(dropped);
-    addLog(`🌾「${p.name}」因【麥角與夢魔】棄掉了【${CARD_DEFS[dropped.cardId].name}】。`, 'danger');
+    logI18n('log.weakErgotPick', { name: p.name, cardId: dropped.cardId }, 'danger');
 
     modal.playerIds = modal.playerIds.filter((id) => id !== playerId);
     if (modal.playerIds.length === 0) {
@@ -1865,7 +1886,7 @@ const GameEngine = (() => {
 
     const dropped = p.hand.splice(cIdx, 1)[0];
     state.discardPile.push(dropped);
-    addLog(`「${p.name}」棄掉了【${CARD_DEFS[dropped.cardId].name}】${modal.reason ? `（${modal.reason}）` : ''}。`, 'info');
+    logI18n('log.discardExcess', { name: p.name, cardId: dropped.cardId, reasonParen: modal.reason || '' }, 'info');
 
     modal.required -= 1;
     if (modal.required <= 0 || p.hand.length === 0) {
@@ -1969,7 +1990,7 @@ const GameEngine = (() => {
       state.captainGuessesLocked = true;
     }
 
-    addLog(`═══ 遊戲結束：達成【${ENDING_DEFS[endingNum].name}】（${reason}）═══`, 'story');
+    logI18n('log.ending', { endingNum, reason }, 'story');
   }
 
   function setCaptainGuess(playerId, roleId) {
@@ -1999,6 +2020,12 @@ const GameEngine = (() => {
     const maxDamage = Math.max(0, ...state.players.map((p) => p.stats.damageTaken));
     const maxClues = Math.max(0, ...state.players.map((p) => p.stats.cluesGained));
     const maxSupport = Math.max(0, ...state.players.map((p) => p.stats.supportActions));
+    const nameJoiner = typeof I18N !== 'undefined' && I18N.getLocale() === 'en' ? ', ' : '、';
+
+    const makeBadge = (key, icon, tone) => {
+      const b = typeof I18N !== 'undefined' ? I18N.getBadge(key) : { title: key, reason: '' };
+      return { icon, title: b.title, tone, reason: b.reason };
+    };
 
     const results = state.players.map((p) => {
       const roleId = p.roleId || (p.isCaptain ? 'role_captain' : null);
@@ -2013,58 +2040,62 @@ const GameEngine = (() => {
           const teammates = state.players.filter((m) => !m.isCaptain);
           const correct = teammates.filter((m) => state.captainGuesses[m.id] === m.roleId).length;
           detail = won
-            ? `存活並成功推進結局 1！隊友身分猜測：${correct} / ${teammates.length} 正確。`
-            : `${p.dead ? '隊長未能存活' : '未能達成結局 1'}（隊友猜測：${correct}/${teammates.length}）。`;
+            ? _t('outcome.capWinGuess', { correct, total: teammates.length })
+            : _t('outcome.capLoseGuess', {
+                reason: p.dead ? _t('outcome.capDead') : _t('outcome.capNoEnd1'),
+                correct,
+                total: teammates.length,
+              });
         } else {
-          detail = won ? '成功存活並推進結局 1！' : p.dead ? '隊長陣亡，未能達成勝利目標。' : '未能阻止災難（結局 2）。';
+          detail = won ? _t('outcome.capSoloWin') : p.dead ? _t('outcome.capSoloDead') : _t('outcome.capSoloEnd2');
         }
       } else if (roleId === 'role_investigator') {
         won = state.ending === 1;
-        detail = won ? '成功協助阻止災難，達成結局 1！' : '災難失控（結局 2），未能守住村莊。';
+        detail = won ? _t('outcome.invWin') : _t('outcome.invLose');
       } else if (roleId === 'role_realist') {
         won = allAlive && totalHp >= realistThreshold;
         detail = won
-          ? `全員存活且總血量 ${totalHp} ≥ ${realistThreshold}，全身而退！`
-          : `${!allAlive ? '有隊員死亡' : `總血量 ${totalHp} 未達門檻 ${realistThreshold}`}，未能達成目標。`;
+          ? _t('outcome.realistWin', { hp: totalHp, threshold: realistThreshold })
+          : !allAlive
+          ? _t('outcome.realistDead')
+          : _t('outcome.realistLowHp', { hp: totalHp, threshold: realistThreshold });
       } else if (roleId === 'role_cultist') {
         const deadInvestigators = state.players.filter((m) => m.dead || m.hp <= 0);
         won = Boolean(state.cultistVictoryAchieved || deadInvestigators.length > 0);
         canToggleCultistIndirect = false;
         if (won) {
-          const names = deadInvestigators.map((m) => m.name).join('、') || '調查員';
-          detail = `場上已有調查員陣亡（${names}），不論死因或最後傷害來源，【古神的狂信徒】直接達成勝利要求！`;
+          const names = deadInvestigators.map((m) => m.name).join(nameJoiner) || _t('rail.roleInvestigator');
+          detail = _t('outcome.cultistWin', { names });
         } else {
-          detail = '遊戲結束前場上無任何調查員陣亡，未能達成勝利要求。';
+          detail = _t('outcome.cultistLose');
         }
       } else if (roleId === 'role_chronicler') {
         won = Boolean(p.escaped);
-        detail = won
-          ? '於第 3 階段成功在村郊祭壇帶著足夠線索獨自逃離！'
-          : `未能於第 3 階段在祭壇帶走至少 ${getChroniclerClueThreshold()} 個線索逃離。`;
+        detail = won ? _t('outcome.chronWin') : _t('outcome.chronLose', { need: getChroniclerClueThreshold() });
       } else {
         won = state.ending === 1;
-        detail = '尚未進入階段二抽取身分辨認卡，依團隊結局判定。';
+        detail = _t('outcome.noId');
       }
 
       // 依優先順序頒發 1 個專屬個人稱號徽章（取代單一 MVP）
-      let badge = { icon: '🧭', title: '無畏調查員', tone: 'slate', reason: '勇敢直面 1951 河谷迷霧與未知異變' };
+      let badge = makeBadge('default', '🧭', 'slate');
       if (
         p.isCaptain &&
         ((p.stats.damageTaken > 0 && p.stats.damageTaken === maxDamage) || (!p.dead && state.ending === 1))
       ) {
-        badge = { icon: '🛡️', title: '鋼鐵隊長', tone: 'gold', reason: '以血肉扛起隊伍重擔，守護同伴前行' };
+        badge = makeBadge('captain', '🛡️', 'gold');
       } else if (p.stats.jackpotCount > 0 || p.stats.altarSuccess) {
-        badge = { icon: '✨', title: '奇蹟之手', tone: 'gold', reason: '在關鍵命運檢定中擲出扭轉乾坤的奇蹟' };
+        badge = makeBadge('miracle', '✨', 'gold');
       } else if (roleId === 'role_cultist' && won) {
-        badge = { icon: '🐙', title: '深淵低語者', tone: 'crimson', reason: '在暗處引導災厄，完成古神的血色獻祭' };
+        badge = makeBadge('cultist', '🐙', 'crimson');
       } else if (roleId === 'role_realist' && won) {
-        badge = { icon: '⚖️', title: '冷酷精算師', tone: 'mist', reason: '理性控血、保全全員性命全身而退' };
+        badge = makeBadge('realist', '⚖️', 'mist');
       } else if (roleId === 'role_chronicler' && Boolean(p.escaped)) {
-        badge = { icon: '✒️', title: '孤獨的抄寫員', tone: 'gold', reason: '攜帶禁忌證據獨自逃離受詛咒的村莊' };
+        badge = makeBadge('chronicler', '✒️', 'gold');
       } else if (p.stats.cluesGained > 0 && p.stats.cluesGained === maxClues) {
-        badge = { icon: '🏮', title: '燈火引路人', tone: 'gold', reason: '全隊獲取最多線索，撥開小鎮重重迷霧' };
+        badge = makeBadge('clues', '🏮', 'gold');
       } else if (p.stats.supportActions > 0 && p.stats.supportActions === maxSupport) {
-        badge = { icon: '🩹', title: '守望醫者', tone: 'sage', reason: '全隊最多次治療與支援，穩住眾人防線' };
+        badge = makeBadge('healer', '🩹', 'sage');
       }
 
       return {
@@ -2116,6 +2147,7 @@ const GameEngine = (() => {
     getLivingActivePlayers,
     getTotalTeamClues,
     getMapRemainingClues,
+    syncLocalizedNames,
     startGame,
     resetState,
     hasBlockingModal,
