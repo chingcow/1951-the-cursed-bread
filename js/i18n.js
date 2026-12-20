@@ -915,6 +915,7 @@ const I18N = (() => {
 
       'net.tabLocal': '本機對戰（離線）',
       'net.tabOnline': '線上聯機（6 碼房號）',
+      'net.titleOnlineCta': '線上聯機・輸入 6 碼房號',
       'net.yourName': '你的調查員暱稱',
       'net.createBtn': '建立 6 碼房間',
       'net.joinPlaceholder': '輸入 6 碼房號（如 K7M9P2）',
@@ -1425,6 +1426,7 @@ const I18N = (() => {
 
       'net.tabLocal': '本地对战（离线）',
       'net.tabOnline': '在线联机（6 位房号）',
+      'net.titleOnlineCta': '在线联机・输入 6 位房号',
       'net.yourName': '你的调查员昵称',
       'net.createBtn': '创建 6 位房间',
       'net.joinPlaceholder': '输入 6 位房号（如 K7M9P2）',
@@ -1935,6 +1937,7 @@ const I18N = (() => {
 
       'net.tabLocal': 'Local / Offline',
       'net.tabOnline': 'Online Room (6-Code)',
+      'net.titleOnlineCta': 'Online Co-op · 6-Char Room',
       'net.yourName': 'Your Investigator Name',
       'net.createBtn': 'Create 6-Char Room',
       'net.joinPlaceholder': 'Enter 6-char code (e.g. K7M9P2)',

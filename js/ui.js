@@ -689,9 +689,15 @@ const GameUI = (() => {
         </header>
 
         <div class="title-cta-block">
-          <button type="button" class="btn-title-start" id="btn-enter-setup">
-            ${esc(t('game.ctaStart'))}
-          </button>
+          <div class="title-cta-row">
+            <button type="button" class="btn-title-start" id="btn-enter-setup">
+              ${esc(t('game.ctaStart'))}
+            </button>
+            <button type="button" class="btn-title-online" id="btn-enter-online-lobby">
+              <span class="title-online-icon" aria-hidden="true">🌐</span>
+              <span>${esc(t('net.titleOnlineCta'))}</span>
+            </button>
+          </div>
           <div class="title-footnote">${esc(t('game.footnote'))}</div>
           <div class="title-preload-pill ${preloadStatus.done ? 'is-done' : ''}" id="title-preload-status">
             ${
@@ -721,15 +727,22 @@ const GameUI = (() => {
       titleAmbBtn.addEventListener('click', () => SoundFX.toggleAmbienceMute());
     }
 
-    document.getElementById('btn-enter-setup').addEventListener('click', () => {
+    const goSetupWithMode = (targetMode) => {
       SoundFX.playSoftClick();
+      setupState.mode = targetMode;
       const screenEl = document.getElementById('title-screen');
       if (screenEl) screenEl.classList.add('screen-leave');
       setTimeout(() => {
         stopTitleFx();
         renderSetup();
       }, 390);
-    });
+    };
+
+    document.getElementById('btn-enter-setup').addEventListener('click', () => goSetupWithMode('local'));
+    const enterOnlineBtn = document.getElementById('btn-enter-online-lobby');
+    if (enterOnlineBtn) {
+      enterOnlineBtn.addEventListener('click', () => goSetupWithMode('online'));
+    }
   }
 
   // ================================
