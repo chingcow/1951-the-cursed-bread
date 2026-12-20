@@ -2135,10 +2135,51 @@ const GameEngine = (() => {
     return results;
   }
 
+  // =========================================================================
+  // 線上房間遠端同步代理（保留 100% 單機／離線 Hotseat 與 AI 執行路徑不變）
+  // =========================================================================
+  let remoteMode = false;
+  let remoteBridge = null;
+
+  function setRemoteMode(enabled, bridge = null) {
+    remoteMode = Boolean(enabled && bridge);
+    remoteBridge = remoteMode ? bridge : null;
+  }
+
+  function isRemoteMode() {
+    return remoteMode;
+  }
+
+  function applyRemoteSnapshot(snapshot) {
+    if (!snapshot) return;
+    state = snapshot;
+    emit();
+  }
+
+  function dispatchRemoteEvent(evt) {
+    if (!evt) return;
+    emitEvent(evt);
+  }
+
+  function remoteWrap(actionType, mapArgs, localFn) {
+    return function (...args) {
+      if (remoteMode && remoteBridge && typeof remoteBridge.sendAction === 'function') {
+        const payload = typeof mapArgs === 'function' ? mapArgs(...args) : {};
+        remoteBridge.sendAction(actionType, payload || {});
+        return true;
+      }
+      return localFn(...args);
+    };
+  }
+
   return {
     subscribe,
     onEvent,
     getState,
+    setRemoteMode,
+    isRemoteMode,
+    applyRemoteSnapshot,
+    dispatchRemoteEvent,
     getPlayer,
     getActivePlayer,
     getCaptain,
@@ -2153,37 +2194,81 @@ const GameEngine = (() => {
     hasBlockingModal,
     getHumanActiveCount,
     canMoveTo,
-    moveActivePlayer,
+    moveActivePlayer: remoteWrap('MOVE_PLAYER', (locationId) => ({ locationId }), moveActivePlayer),
     canSubmitStageClues,
-    submitStageClues,
-    requestStageClueSubmission,
-    respondClueRequest,
-    cancelClueRequest,
+    submitStageClues: remoteWrap('SUBMIT_CLUES', (contributions) => ({ contributions }), submitStageClues),
+    requestStageClueSubmission: remoteWrap(
+      'SUBMIT_CLUES',
+      (contributions) => ({ contributions }),
+      requestStageClueSubmission
+    ),
+    respondClueRequest: remoteWrap(
+      'RESPOND_CLUE_REQUEST',
+      (accept, reason) => ({ accept: Boolean(accept), reason: reason || '' }),
+      respondClueRequest
+    ),
+    cancelClueRequest: remoteWrap('CANCEL_CLUE_REQUEST', () => ({}), cancelClueRequest),
     getDeclinedClueDonorsThisRound,
-    pickupDroppedClues,
+    pickupDroppedClues: remoteWrap('PICKUP_CLUES', () => ({}), pickupDroppedClues),
     canChroniclerEscape,
-    executeChroniclerEscape,
+    executeChroniclerEscape: remoteWrap('CHRONICLER_ESCAPE', () => ({}), executeChroniclerEscape),
     evaluateRoll,
-    startSearchRoll,
+    startSearchRoll: remoteWrap('ROLL_3D6', () => ({}), startSearchRoll),
     canStartAltarRoll,
-    startAltarRoll,
-    applyRollCard,
-    resolveActiveRoll,
-    resolveInnPeek,
-    resolveTownhallHeal,
-    skipTownhallHeal,
-    resolveBelltowerChoice,
-    playActionCard,
-    confirmWeaknessReveal,
-    confirmWeaknessModal,
-    resolveErgotDiscard,
-    resolveExcessDiscard,
-    dismissStageModal,
+    startAltarRoll: remoteWrap('ROLL_4D6_ALTAR', () => ({}), startAltarRoll),
+    applyRollCard: remoteWrap(
+      'APPLY_ROLL_CARD',
+      (ownerId, cardUid, payload) => ({ ownerId, cardUid, payload: payload || {} }),
+      applyRollCard
+    ),
+    resolveActiveRoll: remoteWrap('RESOLVE_ROLL', () => ({}), resolveActiveRoll),
+    resolveInnPeek: remoteWrap(
+      'RESOLVE_MODAL',
+      (keepUid) => ({ modalType: 'inn_peek', keepUid }),
+      resolveInnPeek
+    ),
+    resolveTownhallHeal: remoteWrap(
+      'RESOLVE_MODAL',
+      (targetId) => ({ modalType: 'townhall_heal', targetId }),
+      resolveTownhallHeal
+    ),
+    skipTownhallHeal: remoteWrap(
+      'RESOLVE_MODAL',
+      () => ({ modalType: 'skip_townhall_heal' }),
+      skipTownhallHeal
+    ),
+    resolveBelltowerChoice: remoteWrap(
+      'RESOLVE_MODAL',
+      (choice) => ({ modalType: 'belltower_choice', choice }),
+      resolveBelltowerChoice
+    ),
+    playActionCard: remoteWrap(
+      'PLAY_CARD',
+      (cardUid, targetId, extraChoice) => ({ cardUid, targetId: targetId || null, extraChoice: extraChoice || null }),
+      playActionCard
+    ),
+    confirmWeaknessReveal: remoteWrap('CONFIRM_WEAKNESS', () => ({}), confirmWeaknessReveal),
+    confirmWeaknessModal: remoteWrap('CONFIRM_WEAKNESS', () => ({}), confirmWeaknessModal),
+    resolveErgotDiscard: remoteWrap(
+      'RESOLVE_MODAL',
+      (playerId, cardUid) => ({ modalType: 'ergot_discard', playerId, cardUid }),
+      resolveErgotDiscard
+    ),
+    resolveExcessDiscard: remoteWrap(
+      'RESOLVE_MODAL',
+      (cardUid) => ({ modalType: 'discard_excess', cardUid }),
+      resolveExcessDiscard
+    ),
+    dismissStageModal: remoteWrap('RESOLVE_MODAL', () => ({ modalType: 'dismiss_stage' }), dismissStageModal),
     confirmTurnHandoff,
     toggleHandHidden,
-    requestEndTurn,
-    setCaptainGuess,
-    lockCaptainGuesses,
+    requestEndTurn: remoteWrap('END_TURN', () => ({}), requestEndTurn),
+    setCaptainGuess: remoteWrap(
+      'SET_CAPTAIN_GUESS',
+      (targetId, roleId) => ({ targetId, roleId }),
+      setCaptainGuess
+    ),
+    lockCaptainGuesses: remoteWrap('LOCK_CAPTAIN_GUESSES', () => ({}), lockCaptainGuesses),
     toggleCultistKillOverride,
     computePlayerOutcomes,
   };

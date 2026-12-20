@@ -8911,3 +8911,384 @@ html[lang="en"] .dossier-step-label,
     padding: 5px 6px;
   }
 }
+
+/* =========================================================
+   6 碼房間碼 ＋ WebSocket 線上聯機大廳與牌桌房間徽章
+   （嚴格保持 #1c2126／#2d353c／#d8ccb8／#c59b5f，零純白、100dvh 鎖定）
+   ========================================================= */
+.setup-head-with-tabs {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.setup-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  width: 100%;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(16, 20, 24, 0.88);
+  border: 1px solid rgba(197, 155, 95, 0.34);
+}
+
+.setup-mode-tab {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(216, 204, 184, 0.72);
+  font-family: var(--font-serif);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+  white-space: nowrap;
+}
+
+.setup-mode-tab:hover:not(.is-active) {
+  color: #efe2ca;
+  background: rgba(197, 155, 95, 0.12);
+}
+
+.setup-mode-tab.is-active {
+  background: linear-gradient(180deg, rgba(197, 155, 95, 0.28), rgba(128, 92, 42, 0.38));
+  border-color: rgba(230, 194, 126, 0.72);
+  color: #f6e7c8;
+  box-shadow: 0 0 12px rgba(197, 155, 95, 0.2);
+}
+
+.online-lobby-box {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-height: 0;
+}
+
+.online-error-banner {
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(139, 38, 53, 0.26);
+  border: 1px solid rgba(210, 96, 112, 0.56);
+  color: #f4cdd3;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.online-reconnect-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(197, 155, 95, 0.14);
+  border: 1px solid rgba(197, 155, 95, 0.56);
+  color: #f2e0be;
+  font-size: 11.5px;
+}
+
+.online-reconnect-btns {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.online-form-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: rgba(22, 27, 32, 0.86);
+  border: 1px solid rgba(197, 155, 95, 0.28);
+}
+
+.online-input {
+  width: 100%;
+}
+
+.online-create-row {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 8px;
+  align-items: center;
+}
+
+.count-picker-v2.count-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.online-create-btn {
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 12.5px;
+}
+
+.online-join-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.online-code-input {
+  font-family: var(--font-serif);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.room-code-plaque {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(45, 53, 60, 0.72), rgba(24, 29, 34, 0.94));
+  border: 1.5px solid rgba(197, 155, 95, 0.68);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+.room-code-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.room-code-lbl {
+  font-size: 10px;
+  color: rgba(216, 204, 184, 0.74);
+  letter-spacing: 0.08em;
+}
+
+.room-code-value {
+  font-family: var(--font-serif);
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: #f3d79b;
+  text-shadow: 0 0 14px rgba(197, 155, 95, 0.4);
+}
+
+.room-code-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.online-seats-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.online-seat-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(22, 27, 32, 0.88);
+  border: 1px solid rgba(197, 155, 95, 0.24);
+}
+
+.online-seat-row.is-me {
+  border-color: rgba(197, 155, 95, 0.62);
+  background: rgba(34, 41, 48, 0.9);
+}
+
+.seat-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.online-seat-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #efe2ca;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.seat-meta-tag {
+  font-size: 9.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(45, 53, 60, 0.9);
+  border: 1px solid rgba(216, 204, 184, 0.3);
+  color: #d8ccb8;
+  font-weight: 600;
+}
+
+.seat-meta-tag.gold {
+  background: rgba(197, 155, 95, 0.22);
+  border-color: rgba(197, 155, 95, 0.56);
+  color: #f3d79b;
+}
+
+.online-seat-pill {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.online-seat-pill.is-on {
+  background: rgba(58, 128, 86, 0.22);
+  border: 1px solid rgba(112, 198, 146, 0.45);
+  color: #bfe3ca;
+}
+
+.online-seat-pill.is-off {
+  background: rgba(139, 38, 53, 0.26);
+  border: 1px solid rgba(210, 96, 112, 0.45);
+  color: #f2b7be;
+}
+
+.online-seat-pill.is-ai {
+  background: rgba(45, 53, 60, 0.72);
+  border: 1px solid rgba(197, 155, 95, 0.34);
+  color: rgba(216, 204, 184, 0.85);
+}
+
+.online-wait-box {
+  text-align: center;
+  color: #ebd6ad;
+}
+
+.online-ws-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(16, 20, 24, 0.76);
+  border: 1px solid rgba(197, 155, 95, 0.2);
+  font-size: 10.5px;
+  color: rgba(216, 204, 184, 0.76);
+}
+
+.online-ws-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.online-ws-endpoint {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.online-ws-endpoint label {
+  white-space: nowrap;
+  font-size: 10px;
+  color: rgba(216, 204, 184, 0.72);
+}
+
+.online-ws-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: rgba(24, 29, 34, 0.94);
+  border: 1px solid rgba(197, 155, 95, 0.3);
+  color: #d8ccb8;
+  font-size: 10.5px;
+  font-family: monospace;
+}
+
+.net-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(176, 168, 154, 0.55);
+  flex-shrink: 0;
+}
+
+.net-dot.status-connected {
+  background: #7ad39b;
+  box-shadow: 0 0 8px rgba(122, 211, 155, 0.75);
+}
+
+.net-dot.status-connecting,
+.net-dot.status-reconnecting {
+  background: #e9c068;
+  box-shadow: 0 0 8px rgba(233, 192, 104, 0.75);
+}
+
+.net-dot.status-error {
+  background: #d96474;
+}
+
+/* 牌桌頂列 6 碼房號即時同步徽章 */
+.topbar-room-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(22, 27, 32, 0.9);
+  border: 1px solid rgba(197, 155, 95, 0.58);
+  color: #f3d79b;
+  font-family: var(--font-serif);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.topbar-room-pill:hover {
+  background: rgba(45, 53, 60, 0.95);
+  border-color: #f3d79b;
+}
+
+.rail-you-chip {
+  font-size: 9px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(197, 155, 95, 0.24);
+  border: 1px solid rgba(197, 155, 95, 0.55);
+  color: #f6e2b4;
+  vertical-align: middle;
+}
+
+.rail-conn-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.rail-conn-dot.is-on {
+  background: #7ad39b;
+  box-shadow: 0 0 6px rgba(122, 211, 155, 0.7);
+}
+
+.rail-conn-dot.is-off {
+  background: #d96474;
+}
+
+.dock-waiting-ally {
+  color: #e9c782;
+  font-weight: 600;
+}
+

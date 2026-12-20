@@ -3,10 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- 預留正式部署 / Steam 打包用 WebSocket 端點（例如 wss://cursed-bread-1951-ws.<subdomain>.workers.dev/ws）；留空時本機自動連往 ws(s)://<host>/ws -->
+  <meta name="ws-server-url" content="" />
   <title>1951：被詛咒的麵包 — 1951: The Cursed Bread</title>
   <meta
     name="description"
-    content="《1951：被詛咒的麵包》（1951: The Cursed Bread）單機／本機輪流與智能 AI 混合對戰克蘇魯暗黑調查桌遊網頁版。"
+    content="《1951：被詛咒的麵包》（1951: The Cursed Bread）單機／本機輪流與 6 碼房間線上聯機克蘇魯暗黑調查桌遊網頁版。"
   />
   <link
     rel="icon"
@@ -36,6 +38,8 @@
   <script src="./js/engine.js"></script>
   <!-- 智能 AI 調查員決策引擎 -->
   <script src="./js/ai.js"></script>
+  <!-- 6 碼房間碼 WebSocket 即時聯機客戶端（離線時自動保留單機／本機 AI 模式） -->
+  <script src="./js/net.js"></script>
   <!-- 介面渲染與互動控制器 -->
   <script src="./js/ui.js"></script>
 </body>

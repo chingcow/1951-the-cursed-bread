@@ -19,12 +19,18 @@ const GameUI = (() => {
 
   const t = (key, params) => (typeof I18N !== 'undefined' ? I18N.t(key, params) : key);
 
-  // 本機開局設定狀態（預設 3 人局：1 真人隊長 + 2 智能 AI，玩家可自由切換為全真人或任意混合）
+  // 本機開局設定與線上 6 碼房間大廳狀態（預設保留本機離線模式作為 fallback）
   let setupState = {
+    mode: 'local', // 'local' | 'online'
     playerCount: 3,
     names: typeof I18N !== 'undefined' ? I18N.getDefaultNames() : ['艾倫', '克萊兒', '馬修', '蘇菲'],
     isAI: [false, true, true, true],
     captainIndex: 0,
+    onlineName: typeof I18N !== 'undefined' ? I18N.getDefaultNames()[0] : '艾倫',
+    onlineMaxPlayers: 4,
+    joinCodeInput: '',
+    wsEndpointInput: typeof NetClient !== 'undefined' ? NetClient.resolveWsUrl() : '',
+    copiedMsg: '',
   };
 
   // UI 互動暫存狀態
@@ -990,45 +996,67 @@ const GameUI = (() => {
               <span class="orn-corner bl">${cornerFiligreeSvg}</span>
               <span class="orn-corner br">${cornerFiligreeSvg}</span>
 
-              <div class="setup-panel-head-bar">
+              <div class="setup-panel-head-bar setup-head-with-tabs">
                 <h2>${esc(t('setup.panelTitle'))}</h2>
+                <div class="setup-mode-tabs" role="tablist" aria-label="Game Mode">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected="${setupState.mode === 'local' ? 'true' : 'false'}"
+                    class="setup-mode-tab ${setupState.mode === 'local' ? 'is-active' : ''}"
+                    id="btn-mode-local"
+                  >${esc(t('net.tabLocal'))}</button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected="${setupState.mode === 'online' ? 'true' : 'false'}"
+                    class="setup-mode-tab ${setupState.mode === 'online' ? 'is-active' : ''}"
+                    id="btn-mode-online"
+                  >🌐 ${esc(t('net.tabOnline'))}</button>
+                </div>
               </div>
 
               <div class="setup-panel-body">
-                <div class="setup-group-block">
-                  <div class="setup-v2-label">${esc(t('setup.stepCount'))}</div>
-                  <div class="count-picker-v2">
-                    ${[1, 2, 3, 4]
-                      .map(
-                        (num) => `
-                      <button type="button" class="count-btn-v2 ${n === num ? 'active' : ''}" data-set-count="${num}">
-                        ${esc(t('setup.countUnit', { n: num }))}
+                ${
+                  setupState.mode === 'local'
+                    ? `
+                      <div class="setup-group-block">
+                        <div class="setup-v2-label">${esc(t('setup.stepCount'))}</div>
+                        <div class="count-picker-v2">
+                          ${[1, 2, 3, 4]
+                            .map(
+                              (num) => `
+                            <button type="button" class="count-btn-v2 ${n === num ? 'active' : ''}" data-set-count="${num}">
+                              ${esc(t('setup.countUnit', { n: num }))}
+                            </button>
+                          `
+                            )
+                            .join('')}
+                        </div>
+                      </div>
+
+                      <div class="setup-group-block seats-block">
+                        <div class="setup-v2-label">${esc(t('setup.stepSeats'))}</div>
+                        <div class="seat-rows-stack">${rowsHtml}</div>
+                      </div>
+
+                      <div class="setup-summary-plaque">
+                        ${esc(mixText)}
+                        ${
+                          n > 1 && humanCount === 0
+                            ? `<div class="setup-all-ai-tip">${esc(t('setup.allAiTip'))}</div>`
+                            : ''
+                        }
+                      </div>
+
+                      <button type="button" class="btn-lantern-cta" id="btn-start-game">
+                        <span class="cta-lantern" aria-hidden="true">${MINI_LANTERN_SVG}</span>
+                        <span class="cta-text">${esc(t('setup.ctaIgnite'))}</span>
+                        <span class="cta-lantern" aria-hidden="true">${MINI_LANTERN_SVG}</span>
                       </button>
                     `
-                      )
-                      .join('')}
-                  </div>
-                </div>
-
-                <div class="setup-group-block seats-block">
-                  <div class="setup-v2-label">${esc(t('setup.stepSeats'))}</div>
-                  <div class="seat-rows-stack">${rowsHtml}</div>
-                </div>
-
-                <div class="setup-summary-plaque">
-                  ${esc(mixText)}
-                  ${
-                    n > 1 && humanCount === 0
-                      ? `<div class="setup-all-ai-tip">${esc(t('setup.allAiTip'))}</div>`
-                      : ''
-                  }
-                </div>
-
-                <button type="button" class="btn-lantern-cta" id="btn-start-game">
-                  <span class="cta-lantern" aria-hidden="true">${MINI_LANTERN_SVG}</span>
-                  <span class="cta-text">${esc(t('setup.ctaIgnite'))}</span>
-                  <span class="cta-lantern" aria-hidden="true">${MINI_LANTERN_SVG}</span>
-                </button>
+                    : buildOnlineLobbyHtml()
+                }
               </div>
             </section>
           </div>
@@ -1054,6 +1082,23 @@ const GameUI = (() => {
     const setupManualBtn = document.getElementById('btn-setup-open-manual');
     if (setupManualBtn) {
       setupManualBtn.addEventListener('click', () => openGameManual());
+    }
+
+    const modeLocalBtn = document.getElementById('btn-mode-local');
+    if (modeLocalBtn) {
+      modeLocalBtn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        setupState.mode = 'local';
+        renderSetup();
+      });
+    }
+    const modeOnlineBtn = document.getElementById('btn-mode-online');
+    if (modeOnlineBtn) {
+      modeOnlineBtn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        setupState.mode = 'online';
+        renderSetup();
+      });
     }
 
     const openRolesCodex = () => {
@@ -1082,54 +1127,394 @@ const GameUI = (() => {
       setTimeout(() => renderTitle(), 350);
     });
 
-    appEl.querySelectorAll('[data-set-count]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        SoundFX.playSoftClick();
-        setupState.playerCount = Number(btn.dataset.setCount);
-        if (setupState.captainIndex >= setupState.playerCount) setupState.captainIndex = 0;
-        if (setupState.playerCount === 1) setupState.isAI[0] = false;
-        renderSetup();
+    if (setupState.mode === 'local') {
+      appEl.querySelectorAll('[data-set-count]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          SoundFX.playSoftClick();
+          setupState.playerCount = Number(btn.dataset.setCount);
+          if (setupState.captainIndex >= setupState.playerCount) setupState.captainIndex = 0;
+          if (setupState.playerCount === 1) setupState.isAI[0] = false;
+          renderSetup();
+        });
       });
-    });
 
-    appEl.querySelectorAll('[data-player-name-idx]').forEach((inp) => {
-      inp.addEventListener('input', () => {
-        setupState.names[Number(inp.dataset.playerNameIdx)] = inp.value;
+      appEl.querySelectorAll('[data-player-name-idx]').forEach((inp) => {
+        inp.addEventListener('input', () => {
+          setupState.names[Number(inp.dataset.playerNameIdx)] = inp.value;
+        });
       });
-    });
 
-    appEl.querySelectorAll('[data-set-ai-idx]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        SoundFX.playSoftClick();
-        const idx = Number(btn.dataset.setAiIdx);
-        setupState.isAI[idx] = btn.dataset.setAiVal === '1';
-        renderSetup();
+      appEl.querySelectorAll('[data-set-ai-idx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          SoundFX.playSoftClick();
+          const idx = Number(btn.dataset.setAiIdx);
+          setupState.isAI[idx] = btn.dataset.setAiVal === '1';
+          renderSetup();
+        });
       });
-    });
 
-    appEl.querySelectorAll('[data-set-cap-idx]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        SoundFX.playSoftClick();
-        setupState.captainIndex = Number(btn.dataset.setCapIdx);
-        renderSetup();
+      appEl.querySelectorAll('[data-set-cap-idx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          SoundFX.playSoftClick();
+          setupState.captainIndex = Number(btn.dataset.setCapIdx);
+          renderSetup();
+        });
       });
-    });
 
-    document.getElementById('btn-start-game').addEventListener('click', () => {
-      SoundFX.playLanternIgnite();
-      SoundFX.clearAllDucking();
-      uiState.codexCategory = null;
-      closeGameManual();
-      currentScreen = 'game';
-      GameEngine.startGame({
-        playerCount: setupState.playerCount,
-        names: setupState.names.slice(0, setupState.playerCount),
-        isAI: setupState.isAI.slice(0, setupState.playerCount),
-        captainIndex: setupState.captainIndex,
-      });
-    });
+      const startBtn = document.getElementById('btn-start-game');
+      if (startBtn) {
+        startBtn.addEventListener('click', () => {
+          if (typeof NetClient !== 'undefined' && NetClient.getRoomCode()) {
+            NetClient.disconnectAndReset({ clearSession: false });
+          }
+          SoundFX.playLanternIgnite();
+          SoundFX.clearAllDucking();
+          uiState.codexCategory = null;
+          closeGameManual();
+          currentScreen = 'game';
+          GameEngine.startGame({
+            playerCount: setupState.playerCount,
+            names: setupState.names.slice(0, setupState.playerCount),
+            isAI: setupState.isAI.slice(0, setupState.playerCount),
+            captainIndex: setupState.captainIndex,
+          });
+        });
+      }
+    } else {
+      bindOnlineLobbyEvents();
+    }
 
     renderCodexOverlay();
+  }
+
+  function buildOnlineLobbyHtml() {
+    const snap = typeof NetClient !== 'undefined' ? NetClient.getSnapshot() : null;
+    const status = snap ? snap.status : 'disconnected';
+    const statusLabel =
+      status === 'connected'
+        ? t('net.statusConnected')
+        : status === 'connecting'
+        ? t('net.statusConnecting')
+        : status === 'reconnecting'
+        ? t('net.statusReconnecting')
+        : t('net.statusOffline');
+    const errHtml =
+      snap && snap.lastError
+        ? `<div class="online-error-banner">⚠️ ${esc(t(`net.err.${snap.lastError}`, {}, snap.lastError))}</div>`
+        : '';
+
+    // 狀態 A：已進入 6 碼房間大廳（尚未開局）
+    if (snap && snap.room && snap.roomCode) {
+      const room = snap.room;
+      const isHost = snap.isHost;
+      const hostSeat = room.seats.find((s) => s.isHost) || room.seats[0];
+      const seatsHtml = room.seats
+        .map((s) => {
+          const isMe = s.seatId === snap.seatId;
+          const badgeHtml = !s.isHumanJoined
+            ? `<span class="online-seat-pill is-ai">${esc(t('net.aiSlotTag'))}</span>`
+            : s.connected
+            ? `<span class="online-seat-pill is-on">${esc(t('net.connectedTag'))}</span>`
+            : `<span class="online-seat-pill is-off">${esc(t('net.offlineTag'))}</span>`;
+          return `
+            <div class="online-seat-row ${isMe ? 'is-me' : ''}">
+              <span class="seat-dot" style="background:${PLAYER_COLORS[s.seatIndex] || '#c59b5f'};"></span>
+              <span class="online-seat-name">
+                ${esc(s.name)}
+                ${s.isHost ? `<small class="seat-meta-tag gold">${esc(t('net.hostTag'))}</small>` : ''}
+                ${isMe ? `<small class="seat-meta-tag">${esc(t('net.youTag'))}</small>` : ''}
+              </span>
+              ${badgeHtml}
+              <button
+                type="button"
+                class="role-pill-v2 ${s.isCaptain ? 'is-captain' : ''}"
+                data-online-cap="${s.seatIndex}"
+                ${isHost ? '' : 'disabled'}
+                title="${esc(t('setup.captainTip'))}"
+              >${s.isCaptain ? `👑 ${esc(t('rail.roleCaptain'))}` : esc(t('rail.roleInvestigator'))}</button>
+            </div>
+          `;
+        })
+        .join('');
+
+      return `
+        <div class="online-lobby-box">
+          ${errHtml}
+          <div class="room-code-plaque">
+            <div class="room-code-left">
+              <span class="room-code-lbl">${esc(t('net.roomCodeLabel'))}</span>
+              <strong class="room-code-value" id="online-room-code-val">${esc(room.roomCode)}</strong>
+            </div>
+            <div class="room-code-actions">
+              <button type="button" class="btn-sm btn-gold" id="btn-copy-room-code">${esc(setupState.copiedMsg === 'code' ? t('net.copied') : t('net.copyCode'))}</button>
+              <button type="button" class="btn-sm btn-ghost" id="btn-copy-room-link">${esc(setupState.copiedMsg === 'link' ? t('net.copied') : t('net.copyLink'))}</button>
+              <button type="button" class="btn-sm btn-crimson" id="btn-leave-online-room">${esc(t('net.leaveRoom'))}</button>
+            </div>
+          </div>
+
+          ${
+            isHost
+              ? `<div class="setup-group-block">
+                  <div class="setup-v2-label">${esc(t('setup.stepCount'))}</div>
+                  <div class="count-picker-v2 count-3">
+                    ${[2, 3, 4]
+                      .map(
+                        (num) => `
+                      <button type="button" class="count-btn-v2 ${room.maxPlayers === num ? 'active' : ''}" data-online-count="${num}">
+                        ${esc(t('setup.countUnit', { n: num }))}
+                      </button>
+                    `
+                      )
+                      .join('')}
+                  </div>
+                </div>`
+              : ''
+          }
+
+          <div class="online-seats-list">${seatsHtml}</div>
+
+          ${
+            isHost
+              ? `<button type="button" class="btn-lantern-cta" id="btn-online-start-match">
+                  <span class="cta-lantern" aria-hidden="true">${MINI_LANTERN_SVG}</span>
+                  <span class="cta-text">${esc(t('net.startMatchBtn'))}</span>
+                  <span class="cta-lantern" aria-hidden="true">${MINI_LANTERN_SVG}</span>
+                </button>`
+              : `<div class="setup-summary-plaque online-wait-box">
+                  ⏳ ${esc(t('net.waitHostHint', { host: hostSeat ? hostSeat.name : 'Host' }))}
+                </div>`
+          }
+        </div>
+      `;
+    }
+
+    // 狀態 B：建立或加入 6 碼房間
+    const saved = snap ? snap.savedSession : null;
+    return `
+      <div class="online-lobby-box">
+        ${errHtml}
+
+        ${
+          saved
+            ? `<div class="online-reconnect-banner">
+                <span>🔄 ${esc(t('net.reconnectBanner', { code: saved.roomCode, seat: saved.seatId }))}</span>
+                <div class="online-reconnect-btns">
+                  <button type="button" class="btn-sm btn-gold" id="btn-online-reconnect">${esc(t('net.reconnectBtn'))}</button>
+                  <button type="button" class="btn-sm btn-ghost" id="btn-online-clear-sess">${esc(t('net.dismissSession'))}</button>
+                </div>
+              </div>`
+            : ''
+        }
+
+        <div class="online-form-card">
+          <div class="setup-v2-label">${esc(t('net.yourName'))}</div>
+          <input
+            type="text"
+            class="seat-name-v2 online-input"
+            id="inp-online-name"
+            maxlength="20"
+            value="${esc(setupState.onlineName)}"
+            placeholder="${esc(t('net.yourName'))}"
+          />
+
+          <div class="online-create-row">
+            <div class="count-picker-v2 count-3">
+              ${[2, 3, 4]
+                .map(
+                  (num) => `
+                <button type="button" class="count-btn-v2 ${setupState.onlineMaxPlayers === num ? 'active' : ''}" data-online-create-count="${num}">
+                  ${esc(t('setup.countUnit', { n: num }))}
+                </button>
+              `
+                )
+                .join('')}
+            </div>
+            <button type="button" class="btn-gold online-create-btn" id="btn-create-room" ${status === 'connecting' ? 'disabled' : ''}>
+              ✦ ${esc(t('net.createBtn'))}
+            </button>
+          </div>
+        </div>
+
+        <div class="online-form-card">
+          <div class="setup-v2-label">${esc(t('net.joinBtn'))}</div>
+          <div class="online-join-row">
+            <input
+              type="text"
+              class="seat-name-v2 online-code-input"
+              id="inp-join-code"
+              maxlength="6"
+              value="${esc(setupState.joinCodeInput)}"
+              placeholder="${esc(t('net.joinPlaceholder'))}"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button type="button" class="btn-gold" id="btn-join-room" ${status === 'connecting' ? 'disabled' : ''}>
+              ${esc(t('net.joinBtn'))}
+            </button>
+          </div>
+        </div>
+
+        <div class="online-ws-footer">
+          <div class="online-ws-status">
+            <span class="net-dot status-${status}"></span>
+            <span>${esc(statusLabel)}</span>
+          </div>
+          <div class="online-ws-endpoint">
+            <label for="inp-ws-url">${esc(t('net.wsLabel'))}</label>
+            <input type="text" id="inp-ws-url" class="online-ws-input" value="${esc(setupState.wsEndpointInput || (snap ? snap.wsUrl : ''))}" placeholder="wss://..." />
+            <button type="button" class="btn-ghost btn-xxs" id="btn-save-ws-url">${esc(t('net.wsSave'))}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function bindOnlineLobbyEvents() {
+    if (typeof NetClient === 'undefined') return;
+
+    const nameInp = document.getElementById('inp-online-name');
+    if (nameInp) {
+      nameInp.addEventListener('input', () => {
+        setupState.onlineName = nameInp.value;
+      });
+    }
+
+    const joinInp = document.getElementById('inp-join-code');
+    if (joinInp) {
+      joinInp.addEventListener('input', () => {
+        const clean = joinInp.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+        joinInp.value = clean;
+        setupState.joinCodeInput = clean;
+      });
+    }
+
+    const wsInp = document.getElementById('inp-ws-url');
+    if (wsInp) {
+      wsInp.addEventListener('input', () => {
+        setupState.wsEndpointInput = wsInp.value;
+      });
+    }
+
+    const saveWsBtn = document.getElementById('btn-save-ws-url');
+    if (saveWsBtn) {
+      saveWsBtn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        NetClient.setCustomWsUrl(setupState.wsEndpointInput);
+        renderSetup();
+      });
+    }
+
+    appEl.querySelectorAll('[data-online-create-count]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        setupState.onlineMaxPlayers = Number(btn.dataset.onlineCreateCount);
+        renderSetup();
+      });
+    });
+
+    const createBtn = document.getElementById('btn-create-room');
+    if (createBtn) {
+      createBtn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        NetClient.createRoom({
+          playerName: setupState.onlineName,
+          maxPlayers: setupState.onlineMaxPlayers,
+        }).catch(() => {});
+      });
+    }
+
+    const joinBtn = document.getElementById('btn-join-room');
+    if (joinBtn) {
+      joinBtn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        NetClient.joinRoom({
+          roomCode: setupState.joinCodeInput,
+          playerName: setupState.onlineName,
+        }).catch(() => {});
+      });
+    }
+
+    const reconnBtn = document.getElementById('btn-online-reconnect');
+    if (reconnBtn) {
+      reconnBtn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        NetClient.reconnectSavedSession().catch(() => {});
+      });
+    }
+
+    const clearSessBtn = document.getElementById('btn-online-clear-sess');
+    if (clearSessBtn) {
+      clearSessBtn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        NetClient.clearSavedSession();
+        renderSetup();
+      });
+    }
+
+    const copyCodeBtn = document.getElementById('btn-copy-room-code');
+    if (copyCodeBtn) {
+      copyCodeBtn.addEventListener('click', () => {
+        const code = NetClient.getRoomCode();
+        if (code && navigator.clipboard) navigator.clipboard.writeText(code).catch(() => {});
+        setupState.copiedMsg = 'code';
+        renderSetup();
+        setTimeout(() => {
+          setupState.copiedMsg = '';
+          if (currentScreen === 'setup') renderSetup();
+        }, 1600);
+      });
+    }
+
+    const copyLinkBtn = document.getElementById('btn-copy-room-link');
+    if (copyLinkBtn) {
+      copyLinkBtn.addEventListener('click', () => {
+        const code = NetClient.getRoomCode();
+        if (code) {
+          const shareUrl = `${window.location.origin}${window.location.pathname}?room=${code}`;
+          if (navigator.clipboard) navigator.clipboard.writeText(shareUrl).catch(() => {});
+        }
+        setupState.copiedMsg = 'link';
+        renderSetup();
+        setTimeout(() => {
+          setupState.copiedMsg = '';
+          if (currentScreen === 'setup') renderSetup();
+        }, 1600);
+      });
+    }
+
+    const leaveBtn = document.getElementById('btn-leave-online-room');
+    if (leaveBtn) {
+      leaveBtn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        NetClient.leaveRoom();
+        renderSetup();
+      });
+    }
+
+    appEl.querySelectorAll('[data-online-count]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        NetClient.configureRoom({ maxPlayers: Number(btn.dataset.onlineCount) });
+      });
+    });
+
+    appEl.querySelectorAll('[data-online-cap]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        NetClient.configureRoom({ captainIndex: Number(btn.dataset.onlineCap) });
+      });
+    });
+
+    const startOnlineBtn = document.getElementById('btn-online-start-match');
+    if (startOnlineBtn) {
+      startOnlineBtn.addEventListener('click', () => {
+        SoundFX.playLanternIgnite();
+        SoundFX.clearAllDucking();
+        uiState.codexCategory = null;
+        closeGameManual();
+        NetClient.startMatch();
+      });
+    }
   }
 
   // 棋子平滑移動位置紀錄、骰盅動畫與演出狀態
@@ -1690,21 +2075,27 @@ const GameUI = (() => {
     syncBgmStateForGame(state);
 
     const active = GameEngine.getActivePlayer();
+    const isOnline = Boolean(state.isRemote && state.mySeatId);
+    const mySeatPlayer = isOnline ? GameEngine.getPlayer(state.mySeatId) : null;
+    const dockPlayer = mySeatPlayer || active;
     const isAiTurn = Boolean(active && active.isAI);
+    const isMyTurn = isOnline ? Boolean(active && active.id === state.mySeatId && !active.isAI) : !isAiTurn;
     const stageDef = STAGE_DEFS[state.stage];
     const teamClues = GameEngine.getTotalTeamClues();
-    const stageClueReq = !isAiTurn ? GameEngine.canSubmitStageClues() : null;
+    const stageClueReq = isMyTurn ? GameEngine.canSubmitStageClues() : null;
     const currLoc = state.locations[active.location];
     const currLocDef = LOCATION_DEFS[active.location];
+    const dockLocDef = LOCATION_DEFS[dockPlayer.location];
     const exhaustLimit = state.players.length <= 2 ? 1 : 2;
     const isBlocked = Boolean(
-      isAiTurn || isTrayRolling || state.activeRoll || GameEngine.hasBlockingModal() || state.phase === 'ended'
+      !isMyTurn || isAiTurn || isTrayRolling || state.activeRoll || GameEngine.hasBlockingModal() || state.phase === 'ended'
     );
 
-    // 輪到真人玩家回合：在無阻擋彈窗時觸發鐘鳴音效＋短暫中央橫幅＋底部板塊金光
+    // 輪到自己回合（本機真人或線上輪到本端席位）：觸發鐘鳴音效＋短暫中央橫幅＋底部板塊金光
     shouldFlashBoardThisRender = false;
     if (
       state.phase === 'playing' &&
+      isMyTurn &&
       !isAiTurn &&
       !GameEngine.hasBlockingModal() &&
       !state.activeRoll
@@ -1722,19 +2113,21 @@ const GameUI = (() => {
     const leftRailPlayersHtml = state.players
       .map((p) => {
         const isAct = p.id === active.id && state.phase === 'playing';
+        const isMe = isOnline && p.id === state.mySeatId;
         const locShort = LOCATION_DEFS[p.location].shortName;
         const apShown = isAct ? p.ap : Math.max(0, 2 + p.pendingBonusAp - p.apPenaltyNext);
         const apBase = Math.max(2, apShown);
         const pHandLimit = GameEngine.getHandLimit(p);
+        const pHandLen = typeof p.handCount === 'number' && p.hand.length === 0 ? p.handCount : p.hand.length;
 
         return `
           <div class="rail-player-wrap ${isAct ? 'is-active' : ''}">
-            <article class="rail-player-card ${isAct ? 'is-active' : ''} ${p.dead ? 'is-dead' : ''}" data-rail-player="${p.id}" title="${esc(p.name)} | ${esc(p.isCaptain ? t('rail.roleCaptain') : t('rail.roleInvestigator'))} | ${esc(LOCATION_DEFS[p.location].name)} | ${p.clues} | ${p.hand.length}/${pHandLimit}">
+            <article class="rail-player-card ${isAct ? 'is-active' : ''} ${p.dead ? 'is-dead' : ''} ${isMe ? 'is-local-seat' : ''}" data-rail-player="${p.id}" title="${esc(p.name)} | ${esc(p.isCaptain ? t('rail.roleCaptain') : t('rail.roleInvestigator'))} | ${esc(LOCATION_DEFS[p.location].name)} | ${p.clues} | ${pHandLen}/${pHandLimit}">
               ${renderAvatarHtml(p, 'rail')}
               <div class="rail-card-body">
                 <div class="rail-name-line">
-                  <span class="rail-player-name">${esc(p.name)}${p.isCaptain ? ` <small class="cap-paren">${esc(t('rail.captainTag'))}</small>` : ''}</span>
-                  ${p.isAI ? '<span class="rail-ai-chip">AI</span>' : ''}
+                  <span class="rail-player-name">${esc(p.name)}${p.isCaptain ? ` <small class="cap-paren">${esc(t('rail.captainTag'))}</small>` : ''}${isMe ? ` <small class="rail-you-chip">${esc(t('net.youTag'))}</small>` : ''}</span>
+                  ${p.isAI ? '<span class="rail-ai-chip">AI</span>' : isOnline ? `<span class="rail-conn-dot ${p.connected ? 'is-on' : 'is-off'}" title="${esc(p.connected ? t('net.connectedTag') : t('net.offlineTag'))}"></span>` : ''}
                 </div>
                 <div class="rail-stat-row row-primary">
                   <span class="rail-heart-stat">${SVG_ICONS.heart} <strong>${p.hp}/${p.maxHp}</strong></span>
@@ -1742,7 +2135,7 @@ const GameUI = (() => {
                 </div>
                 <div class="rail-stat-row row-secondary">
                   <span class="rail-clue-chip">${SVG_ICONS.clue} <strong>${p.clues}</strong></span>
-                  <span class="rail-hand-chip">${esc(t('rail.hand'))} <strong>${p.hand.length}/${pHandLimit}</strong></span>
+                  <span class="rail-hand-chip">${esc(t('rail.hand'))} <strong>${pHandLen}/${pHandLimit}</strong></span>
                   <span class="rail-loc-chip">${SVG_ICONS.pin} ${esc(locShort)}</span>
                 </div>
               </div>
@@ -1917,59 +2310,66 @@ const GameUI = (() => {
       })
       .join('');
 
-    const handLimit = GameEngine.getHandLimit(active);
-    const hasMultipleHumans = GameEngine.getHumanActiveCount() > 1;
+    const handLimit = GameEngine.getHandLimit(dockPlayer);
+    const hasMultipleHumans = !isOnline && GameEngine.getHumanActiveCount() > 1;
+    const dockRoleShort = dockPlayer.isCaptain
+      ? t('rail.roleCaptain')
+      : dockPlayer.isAI
+      ? t('rail.roleAiInvestigator')
+      : t('rail.roleInvestigator');
     const hpHeartsHtml = Array.from(
-      { length: active.maxHp },
-      (_, i) => `<span class="heart-pip ${i < active.hp ? 'filled' : ''}">${SVG_ICONS.heart}</span>`
+      { length: dockPlayer.maxHp },
+      (_, i) => `<span class="heart-pip ${i < dockPlayer.hp ? 'filled' : ''}">${SVG_ICONS.heart}</span>`
     ).join('');
-    const apBaseCount = Math.max(2, active.ap);
+    const dockApShown = isOnline && !isMyTurn ? Math.max(0, 2 + dockPlayer.pendingBonusAp - dockPlayer.apPenaltyNext) : dockPlayer.ap;
+    const apBaseCount = Math.max(2, dockApShown);
     const apTokensHtml = Array.from(
       { length: apBaseCount },
-      (_, i) => `<span class="ap-token-pip ${i < active.ap ? 'filled' : ''}" title="AP">${SVG_ICONS.bolt}</span>`
+      (_, i) => `<span class="ap-token-pip ${i < dockApShown ? 'filled' : ''}" title="AP">${SVG_ICONS.bolt}</span>`
     ).join('');
 
     const activeStatusTags = [];
-    if (active.weaknessShield) activeStatusTags.push(`<span class="status-tag">${esc(t('dock.statusShield'))}</span>`);
-    if (active.freeMoveThisTurn) activeStatusTags.push(`<span class="status-tag">${esc(t('dock.statusFreeMove'))}</span>`);
-    if (active.ignoreRestrictionCharges > 0) activeStatusTags.push(`<span class="status-tag">${esc(t('dock.statusIgnore', { n: active.ignoreRestrictionCharges }))}</span>`);
-    if (active.visionDistorted) activeStatusTags.push(`<span class="status-tag bad">${esc(t('dock.statusVision'))}</span>`);
-    if (active.apPenaltyNext > 0) activeStatusTags.push(`<span class="status-tag bad">${esc(t('dock.statusApPen', { n: active.apPenaltyNext }))}</span>`);
+    if (dockPlayer.weaknessShield) activeStatusTags.push(`<span class="status-tag">${esc(t('dock.statusShield'))}</span>`);
+    if (dockPlayer.freeMoveThisTurn) activeStatusTags.push(`<span class="status-tag">${esc(t('dock.statusFreeMove'))}</span>`);
+    if (dockPlayer.ignoreRestrictionCharges > 0) activeStatusTags.push(`<span class="status-tag">${esc(t('dock.statusIgnore', { n: dockPlayer.ignoreRestrictionCharges }))}</span>`);
+    if (dockPlayer.visionDistorted) activeStatusTags.push(`<span class="status-tag bad">${esc(t('dock.statusVision'))}</span>`);
+    if (dockPlayer.apPenaltyNext > 0) activeStatusTags.push(`<span class="status-tag bad">${esc(t('dock.statusApPen', { n: dockPlayer.apPenaltyNext }))}</span>`);
 
-    const activeRoleDef = active.roleId ? ROLE_DEFS[active.roleId] : null;
-    const canHoldPeek = !isAiTurn && Boolean(activeRoleDef);
-    const idCardDefaultSrc = active.isCaptain ? CARD_IMAGES.role_captain : CARD_IMAGES.cardBack;
-    const idCardDefaultAlt = active.isCaptain ? t('dock.idCapCard') : t('dock.idBackCard');
+    const dockRoleDef = dockPlayer.roleId ? ROLE_DEFS[dockPlayer.roleId] : null;
+    const showAiDockBack = !isOnline && isAiTurn;
+    const canHoldPeek = !showAiDockBack && Boolean(dockRoleDef);
+    const idCardDefaultSrc = dockPlayer.isCaptain ? CARD_IMAGES.role_captain : CARD_IMAGES.cardBack;
+    const idCardDefaultAlt = dockPlayer.isCaptain ? t('dock.idCapCard') : t('dock.idBackCard');
 
     // 手牌詳情條（在簡體／英文語系下即時呈現目前滑鼠移過或聚焦卡牌的譯名與完整效果純文字）
     const hoveredDef =
       uiState.hoveredHandCardId && CARD_DEFS[uiState.hoveredHandCardId]
         ? CARD_DEFS[uiState.hoveredHandCardId]
-        : !isAiTurn && !state.handHidden && active.hand.length > 0
-        ? CARD_DEFS[active.hand[0].cardId]
+        : !showAiDockBack && !state.handHidden && dockPlayer.hand.length > 0
+        ? CARD_DEFS[dockPlayer.hand[0].cardId]
         : null;
     const handDetailHtml = hoveredDef
       ? `<strong class="hand-detail-name">${esc(hoveredDef.name)}</strong><span class="hand-detail-sep">·</span><span class="hand-detail-summary">${esc(hoveredDef.summary)}</span>`
       : `<span class="hand-detail-placeholder">${esc(t('hand.detailHint'))}</span>`;
 
     let handHtml = '';
-    const isFanned = !isAiTurn && !state.handHidden && active.hand.length > 0 && active.hand.length <= 5;
-    if (isAiTurn) {
+    const isFanned = !showAiDockBack && !state.handHidden && dockPlayer.hand.length > 0 && dockPlayer.hand.length <= 5;
+    if (showAiDockBack) {
       handHtml = `
         <div class="ai-hand-strip">
-          ${active.hand
+          ${dockPlayer.hand
             .map(
               (_, i) => `
-            <div class="card-frame ai-back-card" style="--fan-rot:${((i - (active.hand.length - 1) / 2) * 3).toFixed(1)}deg;">
+            <div class="card-frame ai-back-card" style="--fan-rot:${((i - (dockPlayer.hand.length - 1) / 2) * 3).toFixed(1)}deg;">
               ${cardImgHtml(CARD_IMAGES.cardBack, 'AI')}
             </div>
           `
             )
             .join('')}
-          ${active.hand.length === 0 ? `<div class="hand-empty-note">${esc(t('hand.aiEmpty'))}</div>` : ''}
+          ${dockPlayer.hand.length === 0 ? `<div class="hand-empty-note">${esc(t('hand.aiEmpty'))}</div>` : ''}
         </div>
       `;
-    } else if (state.handHidden) {
+    } else if (!isOnline && state.handHidden) {
       handHtml = `
         <div class="hand-empty-note" style="display:flex;align-items:center;gap:12px;">
           <div class="card-frame" style="height:108px;aspect-ratio:3/4;">
@@ -1977,18 +2377,18 @@ const GameUI = (() => {
           </div>
           <div>
             <div style="color:var(--parchment);margin-bottom:6px;">${esc(t('hand.hidden'))}</div>
-            <button type="button" class="btn-gold btn-sm" id="btn-unhide-hand">${esc(t('hand.revealBtn', { name: active.name, count: active.hand.length }))}</button>
+            <button type="button" class="btn-gold btn-sm" id="btn-unhide-hand">${esc(t('hand.revealBtn', { name: dockPlayer.name, count: dockPlayer.hand.length }))}</button>
           </div>
         </div>
       `;
-    } else if (active.hand.length === 0) {
+    } else if (dockPlayer.hand.length === 0) {
       handHtml = `<div class="hand-empty-note">${esc(t('hand.empty'))}</div>`;
     } else {
-      const mid = (active.hand.length - 1) / 2;
-      handHtml = active.hand
+      const mid = (dockPlayer.hand.length - 1) / 2;
+      handHtml = dockPlayer.hand
         .map((c, idx) => {
           const def = CARD_DEFS[c.cardId];
-          const canPlayNow = !isBlocked && def.timing === 'action' && active.cardsPlayedThisTurn < 3;
+          const canPlayNow = !isBlocked && def.timing === 'action' && dockPlayer.cardsPlayedThisTurn < 3;
           const playLabel = def.timing === 'roll' ? t('hand.rollOnly') : t('hand.play');
           const rot = isFanned ? ((idx - mid) * 3.4).toFixed(1) : '0';
           const liftY = isFanned ? (Math.abs(idx - mid) * 4.5).toFixed(1) : '0';
@@ -2249,6 +2649,18 @@ const GameUI = (() => {
           </div>
 
           <div class="topbar-icon-btns">
+            ${
+              isOnline && state.roomCode
+                ? (() => {
+                    const netSnap = typeof NetClient !== 'undefined' ? NetClient.getSnapshot() : null;
+                    const stCls = netSnap ? netSnap.status : 'connected';
+                    return `<button type="button" class="topbar-room-pill" id="btn-topbar-room-pill" title="${esc(t('net.copyCode'))} (${esc(state.roomCode)})">
+                      <span class="net-dot status-${stCls}"></span>
+                      <span class="room-pill-code">${esc(state.roomCode)}</span>
+                    </button>`;
+                  })()
+                : ''
+            }
             ${typeof I18N !== 'undefined' ? I18N.renderSwitcherHtml('topbar') : ''}
             <button type="button" class="icon-sq-btn ${SoundFX.isBgmMuted() ? 'is-audio-off' : ''}" id="btn-toggle-bgm" title="${esc(SoundFX.isBgmMuted() ? t('audio.bgmTipOn') : t('audio.bgmTipOff'))}" aria-label="BGM" aria-pressed="${SoundFX.isBgmMuted() ? 'true' : 'false'}">🎵</button>
             <button type="button" class="icon-sq-btn ${SoundFX.isAmbienceMuted() ? 'is-audio-off' : ''}" id="btn-toggle-amb" title="${esc(SoundFX.isAmbienceMuted() ? t('audio.ambTipOn') : t('audio.ambTipOff'))}" aria-label="Ambience" aria-pressed="${SoundFX.isAmbienceMuted() ? 'true' : 'false'}">${SVG_ICONS.mist}</button>
@@ -2258,7 +2670,7 @@ const GameUI = (() => {
             <button type="button" class="icon-pill-btn" id="btn-open-rules" title="${esc(t('top.manualTip'))}" aria-label="${esc(t('setup.manualBtn'))}">
               <span aria-hidden="true">📖</span><span>${esc(t('setup.manualBtn'))}</span>
             </button>
-            <button type="button" class="icon-sq-btn" id="btn-restart-game" title="${esc(t('top.restartTip'))}" aria-label="${esc(t('top.restartTip'))}">⚙️</button>
+            <button type="button" class="icon-sq-btn" id="btn-restart-game" title="${esc(isOnline ? t('net.leaveRoom') : t('top.restartTip'))}" aria-label="${esc(isOnline ? t('net.leaveRoom') : t('top.restartTip'))}">⚙️</button>
           </div>
         </header>
 
@@ -2368,28 +2780,28 @@ const GameUI = (() => {
           </aside>
         </div>
 
-        <footer class="bottom-player-dock ${!isAiTurn && state.phase === 'playing' ? 'my-turn-glow' : ''} ${shouldFlashBoardThisRender ? 'turn-flash' : ''}">
+        <footer class="bottom-player-dock ${isMyTurn && state.phase === 'playing' ? 'my-turn-glow' : ''} ${shouldFlashBoardThisRender ? 'turn-flash' : ''}">
           <section class="dock-vitals">
             <div class="dock-portrait-wrap">
-              ${renderAvatarHtml(active, 'dock')}
+              ${renderAvatarHtml(dockPlayer, 'dock')}
               <span class="dock-clue-corner" title="${esc(t('dock.clues'))}">${SVG_ICONS.clue}</span>
             </div>
             <div class="dock-vitals-info">
               <div class="dock-name-row">
-                <span class="dock-player-name">${esc(active.name)}・${esc(activeRoleShort)}</span>
-                <span class="dock-loc-chip">${esc(currLocDef.shortName)}</span>
+                <span class="dock-player-name">${esc(dockPlayer.name)}・${esc(dockRoleShort)}</span>
+                <span class="dock-loc-chip">${esc(dockLocDef.shortName)}</span>
               </div>
               <div class="dock-stat-line">
-                <span class="dock-stat-lbl">${esc(t('dock.hp'))} <strong>${active.hp}/${active.maxHp}</strong></span>
+                <span class="dock-stat-lbl">${esc(t('dock.hp'))} <strong>${dockPlayer.hp}/${dockPlayer.maxHp}</strong></span>
                 <div class="hp-hearts-row">${hpHeartsHtml}</div>
               </div>
               <div class="dock-stat-line">
-                <span class="dock-stat-lbl">${esc(t('dock.ap'))} <strong>${active.ap}/${apBaseCount} AP</strong></span>
+                <span class="dock-stat-lbl">${esc(t('dock.ap'))} <strong>${dockApShown}/${apBaseCount} AP</strong></span>
                 <div class="ap-tokens-row">${apTokensHtml}</div>
               </div>
               <div class="dock-bottom-meta">
-                <span class="dock-clues-stat">${esc(t('dock.clues'))} <strong>${active.clues}</strong> ${SVG_ICONS.clue}</span>
-                <span class="dock-hand-cap">${esc(t('dock.hand'))} <strong>${active.hand.length}/${handLimit}</strong></span>
+                <span class="dock-clues-stat">${esc(t('dock.clues'))} <strong>${dockPlayer.clues}</strong> ${SVG_ICONS.clue}</span>
+                <span class="dock-hand-cap">${esc(t('dock.hand'))} <strong>${dockPlayer.hand.length}/${handLimit}</strong></span>
                 ${
                   hasMultipleHumans && !isAiTurn
                     ? `<button type="button" class="btn-ghost btn-xxs" id="btn-toggle-hand">${esc(state.handHidden ? t('dock.showHand') : t('dock.hideHand'))}</button>`
@@ -2413,12 +2825,12 @@ const GameUI = (() => {
             </div>
             <div class="dock-id-btns">
               ${
-                canHoldPeek && !active.isCaptain
+                canHoldPeek && !dockPlayer.isCaptain
                   ? `<button type="button" class="dock-peek-btn" id="btn-hold-peek-id">${esc(t('dock.idHoldPeek'))}</button>`
-                  : `<span class="pb-id-tag">${esc(active.isCaptain ? t('dock.idPublicCap') : isAiTurn ? t('dock.idAiSecret') : t('dock.idStage2'))}</span>`
+                  : `<span class="pb-id-tag">${esc(dockPlayer.isCaptain ? t('dock.idPublicCap') : showAiDockBack ? t('dock.idAiSecret') : t('dock.idStage2'))}</span>`
               }
               ${
-                state.players.some((p) => !p.isAI) && state.players.length > 1
+                !isOnline && state.players.some((p) => !p.isAI) && state.players.length > 1
                   ? `<button type="button" class="dock-modal-peek-btn" id="btn-secret-peek" title="${esc(t('dock.idModalTip'))}">🎭</button>`
                   : ''
               }
@@ -2445,7 +2857,13 @@ const GameUI = (() => {
               title="${esc(isBlocked ? t('act.tipEndBlocked') : t('act.tipEndReady'))}"
             ><span class="act-main">${esc(t('act.endTurn'))}</span></button>
 
-            <div class="dock-quota-note">${t('act.quota', { cur: active.cardsPlayedThisTurn })}</div>
+            <div class="dock-quota-note">
+              ${
+                isOnline && !isMyTurn && state.phase === 'playing'
+                  ? `<span class="dock-waiting-ally">⏳ ${esc(t('net.waitingTurn', { name: active.name }))}</span>`
+                  : t('act.quota', { cur: dockPlayer.cardsPlayedThisTurn })
+              }
+            </div>
           </section>
 
           <section class="dock-hand">
@@ -2466,6 +2884,15 @@ const GameUI = (() => {
 
   function bindGameEvents(state) {
     bindLangSwitchers(appEl);
+
+    const roomPillBtn = document.getElementById('btn-topbar-room-pill');
+    if (roomPillBtn && state.roomCode) {
+      roomPillBtn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        if (navigator.clipboard) navigator.clipboard.writeText(state.roomCode).catch(() => {});
+        pushActionToast(`🌐 ${t('net.roomCodeLabel')}: ${state.roomCode} (${t('net.copied')})`, 'gold');
+      });
+    }
 
     // 手牌懸停／聚焦即時更新手牌詳情列（多語純文字效果說明）
     const handDetailEl = document.getElementById('hand-detail-strip');
@@ -2695,7 +3122,11 @@ const GameUI = (() => {
     const restartBtn = document.getElementById('btn-restart-game');
     if (restartBtn) {
       restartBtn.addEventListener('click', () => {
-        if (confirm(t('top.restartConfirm'))) {
+        const isOnlineMatch = Boolean(state && state.isRemote);
+        if (confirm(isOnlineMatch ? t('net.leaveConfirm') : t('top.restartConfirm'))) {
+          if (isOnlineMatch && typeof NetClient !== 'undefined') {
+            NetClient.leaveRoom();
+          }
           GameAI.stop();
           stopTrayRollAnim();
           clearStageFlipTimer();
@@ -3047,11 +3478,16 @@ const GameUI = (() => {
 
     if (state.activeRoll) {
       const roller = GameEngine.getPlayer(state.activeRoll.playerId);
-      if (roller && roller.isAI) {
-        // AI 擲骰絕不彈出全螢幕大視窗遮擋版圖！
+      const isRemoteOtherRoll = Boolean(state.isRemote && state.mySeatId && state.activeRoll.playerId !== state.mySeatId);
+      if ((roller && roller.isAI) || isRemoteOtherRoll) {
+        // AI 或遠端隊友擲骰絕不彈出全螢幕大視窗遮擋版圖！
         modalRoot.innerHTML = '';
         SoundFX.setDucking('modal', false);
-        if (GameAI.hasHumanSupportForActiveRoll(state)) {
+        const mySeat = isRemoteOtherRoll ? GameEngine.getPlayer(state.mySeatId) : null;
+        const canISupport = isRemoteOtherRoll
+          ? Boolean(mySeat && !mySeat.dead && !mySeat.escaped && mySeat.hand.some((c) => c.cardId === 'help_support'))
+          : GameAI.hasHumanSupportForActiveRoll(state);
+        if (canISupport) {
           renderAiSupportFloat(state);
         } else {
           renderAiRollCompactRibbon(state);
@@ -5433,10 +5869,52 @@ const GameUI = (() => {
     });
   }
 
+  // 訂閱線上 6 碼房間狀態變更：即時同步大廳成員、斷線重連狀態與自動切換進牌桌
+  if (typeof NetClient !== 'undefined' && NetClient.subscribe) {
+    NetClient.subscribe((netSnap) => {
+      if (netSnap.inMatch && GameEngine.getState()) {
+        if (currentScreen !== 'game') {
+          currentScreen = 'game';
+          renderGame(GameEngine.getState());
+        } else {
+          // 僅更新頂列連線狀態點，避免打斷操作
+          const pill = document.getElementById('btn-topbar-room-pill');
+          if (pill) {
+            const dot = pill.querySelector('.net-dot');
+            if (dot) dot.className = `net-dot status-${netSnap.status}`;
+          }
+        }
+        return;
+      }
+      if (currentScreen === 'setup' && setupState.mode === 'online') {
+        renderSetup();
+      }
+    });
+  }
+
   SoundFX.onChange(syncAudioButtonsUI);
   GameEngine.subscribe(renderGame);
   preloadAllCardImages();
-  renderTitle();
+
+  // 啟動時檢查：1) 邀請連結 ?room=XXXXXX → 直達線上大廳；2) 已儲存 seatToken → 自動斷線重連恢復席位
+  const initNetSnap = typeof NetClient !== 'undefined' ? NetClient.getSnapshot() : null;
+  if (initNetSnap && initNetSnap.inviteCodeFromUrl) {
+    setupState.mode = 'online';
+    setupState.joinCodeInput = initNetSnap.inviteCodeFromUrl;
+    renderSetup();
+    if (
+      initNetSnap.savedSession &&
+      initNetSnap.savedSession.roomCode === initNetSnap.inviteCodeFromUrl
+    ) {
+      NetClient.reconnectSavedSession(initNetSnap.savedSession).catch(() => {});
+    }
+  } else if (initNetSnap && initNetSnap.savedSession) {
+    setupState.mode = 'online';
+    renderSetup();
+    NetClient.reconnectSavedSession(initNetSnap.savedSession).catch(() => {});
+  } else {
+    renderTitle();
+  }
 
   return { openLightbox, closeLightbox, setViewerId, showWeaknessObserverNotice };
 })();

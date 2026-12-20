@@ -28,6 +28,10 @@ const GameAI = (() => {
   }
 
   function fastForwardCurrentTurn() {
+    if (typeof GameEngine.isRemoteMode === 'function' && GameEngine.isRemoteMode()) {
+      if (typeof NetClient !== 'undefined') NetClient.sendPacket({ type: 'FAST_FORWARD_AI' });
+      return;
+    }
     const state = GameEngine.getState();
     if (!state || state.phase !== 'playing') return;
     const active = GameEngine.getActivePlayer();
@@ -48,6 +52,10 @@ const GameAI = (() => {
   }
 
   function skipHumanSupportAndContinue() {
+    if (typeof GameEngine.isRemoteMode === 'function' && GameEngine.isRemoteMode()) {
+      if (typeof NetClient !== 'undefined') NetClient.sendPacket({ type: 'SKIP_AI_SUPPORT' });
+      return;
+    }
     const state = GameEngine.getState();
     if (!state || !state.activeRoll) return;
     skippedSupportRollRef = state.activeRoll;
@@ -58,6 +66,12 @@ const GameAI = (() => {
     if (timerId) {
       clearTimeout(timerId);
       timerId = null;
+    }
+    // 線上權威模式由伺服器統一排程 AI 回合，瀏覽器端絕不重複執行本地 AI
+    if (typeof GameEngine.isRemoteMode === 'function' && GameEngine.isRemoteMode()) {
+      fastForwardPlayerId = null;
+      skippedSupportRollRef = null;
+      return;
     }
     if (!state || state.phase !== 'playing') {
       fastForwardPlayerId = null;
@@ -555,6 +569,7 @@ const GameAI = (() => {
 
   return {
     stop,
+    scheduleIfNeeded,
     aiStepRoll,
     fastForwardCurrentTurn,
     isFastForwarding,

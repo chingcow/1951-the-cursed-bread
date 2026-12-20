@@ -1,0 +1,12 @@
+name = "cursed-bread-1951-ws"
+main = "cloudflare/worker.js"
+compatibility_date = "2026-01-01"
+
+[durable_objects]
+bindings = [
+  { name = "GAME_ROOMS", class_name = "GameRoomDO" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["GameRoomDO"]
