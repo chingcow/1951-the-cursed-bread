@@ -1855,8 +1855,12 @@ const GameUI = (() => {
 
     const lastRollBadgeHtml = state.lastRollSummary
       ? `<div class="tray-result-tag ${state.lastRollSummary.pass ? 'pass' : 'fail'}">
-          ${esc(state.lastRollSummary.playerName)} [${state.lastRollSummary.dice.join(',')}] = ${state.lastRollSummary.totalSum} ${
-            state.lastRollSummary.jackpot ? '✨王炸' : state.lastRollSummary.pass ? '✅成功' : '❌失敗'
+          ${
+            state.lastRollSummary.jackpotAutoPass
+              ? `${esc(state.lastRollSummary.playerName)} [6,6,6] ✨王炸！3 個 6 · 直接通過檢定`
+              : `${esc(state.lastRollSummary.playerName)} [${state.lastRollSummary.dice.join(',')}] = ${state.lastRollSummary.totalSum} ${
+                  state.lastRollSummary.jackpot ? '✨王炸' : state.lastRollSummary.pass ? '✅成功' : '❌失敗'
+                }`
           }
         </div>`
       : `<div class="tray-result-tag">${esc(currLocDef.shortName)}・${esc(currLocDef.checkLabel)}</div>`;
@@ -3057,7 +3061,9 @@ const GameUI = (() => {
         </div>
         <div class="ai-roll-ribbon-dice">
           ${roll.dice.map((d) => `<span class="mini-die-chip">${d}</span>`).join('')}
-          <span class="ai-roll-sum">${ev.totalSum} ${ev.pass ? '✅ 過關' : '❌ 未達'}</span>
+          <span class="ai-roll-sum">${
+            ev.jackpotAutoPass ? '✨ 王炸！3 個 6 · 直接通過檢定' : `${ev.totalSum} ${ev.pass ? '✅ 過關' : '❌ 未達'}`
+          }</span>
         </div>
       </div>
     `;
@@ -3115,8 +3121,8 @@ const GameUI = (() => {
             )
             .join('')}
           <div class="ai-sup-verdict ${ev.pass ? 'pass' : 'fail'}">
-            <strong>${ev.totalSum}</strong>
-            <span>${ev.pass ? '✅ 達標' : '❌ 未達'}</span>
+            <strong>${ev.jackpotAutoPass ? '6-6-6' : ev.totalSum}</strong>
+            <span>${ev.jackpotAutoPass ? '✨ 王炸通過' : ev.pass ? '✅ 達標' : '❌ 未達'}</span>
           </div>
         </div>
 
@@ -3874,9 +3880,14 @@ const GameUI = (() => {
             <div class="dice-row">${diceHtml}</div>
 
             <div class="roll-verdict ${ev.pass ? 'pass' : 'fail'}">
-              <div style="font-size:15px;font-weight:700;color:${ev.pass ? '#bfe3ca' : '#f2b7be'};">
-                目前總和：${ev.totalSum}${roll.sumBonus !== 0 ? `（骰面 ${ev.rawSum} ${roll.sumBonus > 0 ? '+' : ''}${roll.sumBonus}）` : ''} —
-                ${ev.pass ? '✅ 達成檢定條件！' : '❌ 未達檢定條件'}
+              <div style="font-size:15px;font-weight:700;color:${ev.jackpotAutoPass ? 'var(--gold-bright)' : ev.pass ? '#bfe3ca' : '#f2b7be'};">
+                ${
+                  ev.jackpotAutoPass
+                    ? '✨ 王炸！3 個 6 · 直接通過檢定'
+                    : `目前總和：${ev.totalSum}${roll.sumBonus !== 0 ? `（骰面 ${ev.rawSum} ${roll.sumBonus > 0 ? '+' : ''}${roll.sumBonus}）` : ''} — ${
+                        ev.pass ? '✅ 達成檢定條件！' : '❌ 未達檢定條件'
+                      }`
+                }
               </div>
               <div style="font-size:12.5px;color:var(--parchment-dim);margin-top:4px;">
                 條件：${esc(ev.conditionText)}
@@ -3916,7 +3927,13 @@ const GameUI = (() => {
               roller.isAI
                 ? `<button type="button" class="btn-gold" id="btn-ai-continue-roll">不介入，讓 AI 決定並結算</button>`
                 : `<button type="button" class="btn-gold" id="btn-resolve-roll">
-                    ${ev.pass ? '確認最終結果（成功結算）' : '確認最終結果（失敗結算）'}
+                    ${
+                      ev.jackpotAutoPass
+                        ? '確認最終結果（王炸直接通過）'
+                        : ev.pass
+                        ? '確認最終結果（成功結算）'
+                        : '確認最終結果（失敗結算）'
+                    }
                   </button>`
             }
           </div>
@@ -3989,6 +4006,9 @@ const GameUI = (() => {
     if (resolveBtn) {
       resolveBtn.addEventListener('click', () => {
         uiState.rollCardDraft = null;
+        // 立即清除遮罩與 pointer-events，避免結算後殘留黑屏或卡死
+        modalRoot.innerHTML = '';
+        SoundFX.setDucking('modal', false);
         GameEngine.resolveActiveRoll();
       });
     }
@@ -3997,6 +4017,8 @@ const GameUI = (() => {
     if (aiContinueBtn) {
       aiContinueBtn.addEventListener('click', () => {
         uiState.rollCardDraft = null;
+        modalRoot.innerHTML = '';
+        SoundFX.setDucking('modal', false);
         GameAI.aiStepRoll(GameEngine.getState());
       });
     }
@@ -4549,7 +4571,7 @@ const GameUI = (() => {
 
         <div class="dossier-quick-chips">
           <span>滿血手牌上限 ${C.baseHandLimit} 張（每失 1 HP +1）</span>
-          <span>王炸 6-6-6 額外獲 1 線索＋抽 1 牌</span>
+          <span>王炸 6-6-6 直接通過檢定＋獲 1 線索＋抽 1 牌</span>
           <span>階段一／二各需 ${C.stageClueReq} 線索</span>
         </div>
 
@@ -4684,7 +4706,7 @@ const GameUI = (() => {
           <ul class="dossier-ink-list compact">
             <li><strong>結局 1：</strong>階段三於【${esc(C.altarName)}】消耗 ${C.altarClueCost} 線索與 ${C.altarApCost} AP 擲 4D6，至少 3 粒數字相同即阻止典禮。</li>
             <li><strong>結局 2：</strong>共同牌庫達抽乾上限（目前 ${C.playerCount} 人局為第 ${C.exhaustLimit} 次抽乾）、全員死亡或場上無線索可推進時立即觸發。</li>
-            <li><strong>個人獨立勝利：</strong>現實主義者需全員存活且總血量 ≥ ${C.realistHpThreshold}；狂信徒需害死任一他方玩家；記錄者需於階段三自持 ≥ ${C.chroniclerThreshold} 線索至祭壇耗 1 AP 獨自逃離。</li>
+            <li><strong>個人獨立勝利：</strong>現實主義者需全員存活且總血量 ≥ ${C.realistHpThreshold}；狂信徒只要遊戲結束前場上有任意一名調查員死亡（不論死因或最後傷害來源）即直接達成勝利要求；記錄者需於階段三自持 ≥ ${C.chroniclerThreshold} 線索至祭壇耗 1 AP 獨自逃離。</li>
           </ul>
         </section>
 
@@ -5018,15 +5040,6 @@ const GameUI = (() => {
                                       : ''
                                   }
                                 </div>
-
-                                ${
-                                  o.canToggleCultistIndirect
-                                    ? `<label style="font-size:11.5px;color:var(--gold-bright);display:flex;align-items:center;gap:6px;cursor:pointer;">
-                                        <input type="checkbox" data-cultist-override="${o.player.id}" ${state.cultistKillOverrides[o.player.id] ? 'checked' : ''} />
-                                        桌遊判定：認定為狂信徒間接害死
-                                      </label>`
-                                    : ''
-                                }
                               </div>
                             `;
                           })
@@ -5060,10 +5073,6 @@ const GameUI = (() => {
       });
       document.getElementById('btn-lock-guesses').addEventListener('click', () => GameEngine.lockCaptainGuesses());
     }
-
-    modalRoot.querySelectorAll('[data-cultist-override]').forEach((chk) => {
-      chk.addEventListener('change', () => GameEngine.toggleCultistKillOverride(chk.dataset.cultistOverride));
-    });
 
     document.getElementById('btn-back-title-end').addEventListener('click', () => {
       currentScreen = 'title';

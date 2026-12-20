@@ -239,7 +239,7 @@ const ROLE_DEFS = {
     id: 'role_cultist',
     name: '古神的狂信徒',
     image: CARD_IMAGES.role_cultist,
-    goalSummary: '遊戲結束前直接或間接害死任意 1 名其他玩家。',
+    goalSummary: '遊戲結束前只要場上有任意一名調查員死亡（不論死因或最後傷害來源），即直接達成勝利要求。',
   },
   role_chronicler: {
     id: 'role_chronicler',

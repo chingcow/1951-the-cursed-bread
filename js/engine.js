@@ -193,6 +193,7 @@ const GameEngine = (() => {
       endingReason: '',
       captainGuesses: {},
       captainGuessesLocked: false,
+      cultistVictoryAchieved: false,
       cultistKillOverrides: {},
       logs: [],
     };
@@ -443,17 +444,18 @@ const GameEngine = (() => {
     player.dead = true;
     player.hp = 0;
 
-    // 記錄致死來源（供古神的狂信徒勝利判定）
+    // 記錄死亡資訊；只要場上有任意一名調查員死亡（不論死因或最後傷害來源），古神的狂信徒即直接達成勝利要求
     const active = getActivePlayer();
     const causePlayer = causePlayerId ? getPlayer(causePlayerId) : active;
-    const directByOther = causePlayer && causePlayer.id !== player.id;
     player.deathInfo = {
       round: state.round,
       sourceDesc,
       causePlayerId: causePlayer ? causePlayer.id : null,
-      causePlayerName: causePlayer ? causePlayer.name : '未知',
-      directByOther,
+      causePlayerName: causePlayer ? causePlayer.name : '環境／事件',
     };
+
+    const wasAlreadyAchieved = Boolean(state.cultistVictoryAchieved);
+    state.cultistVictoryAchieved = true;
 
     // 死亡掉落線索至當前地點
     if (player.clues > 0) {
@@ -467,9 +469,21 @@ const GameEngine = (() => {
       addLog(`💀「${player.name}」陣亡（${sourceDesc}）！`, 'danger');
     }
 
-    // 陣亡者手牌移入棄牌堆
+    if (!wasAlreadyAchieved) {
+      addLog('🐙 場上已有調查員陣亡（不論死因來源）——【古神的狂信徒】已達成勝利要求！', 'danger');
+    }
+
+    // 陣亡者手牌移入棄牌堆，並清理任何指向該已陣亡玩家的待處理彈窗或線索索取，避免卡死或黑屏
     while (player.hand.length > 0) {
       state.discardPile.push(player.hand.pop());
+    }
+    if (Array.isArray(state.pendingModals) && state.pendingModals.length > 0) {
+      state.pendingModals = state.pendingModals.filter(
+        (m) => !(m && m.playerId === player.id && (m.type === 'discard_excess' || m.type === 'inn_peek' || m.type === 'belltower_choice' || m.type === 'townhall_heal'))
+      );
+    }
+    if (state.clueRequest && (state.clueRequest.donorId === player.id || state.clueRequest.requesterId === player.id)) {
+      state.clueRequest = null;
     }
 
     if (player.isCaptain) {
@@ -959,7 +973,11 @@ const GameEngine = (() => {
   }
 
   function isTriple6(dice) {
-    return dice.filter((d) => d === 6).length >= 3;
+    return Array.isArray(dice) && dice.filter((d) => d === 6).length >= 3;
+  }
+
+  function isJackpot3D6(dice) {
+    return Array.isArray(dice) && dice.length === 3 && dice.every((d) => d === 6);
   }
 
   function isStraight3(dice) {
@@ -973,6 +991,29 @@ const GameEngine = (() => {
     const rawSum = dice.reduce((a, b) => a + b, 0);
     const totalSum = rawSum + roll.sumBonus;
     const mod = roll.kind === 'search' ? roll.visionMod : 0;
+
+    // 最高優先級：3D6 擲出三個 6（王炸）直接判定成功，不受任何高門檻、特殊條件或負面修正牌覆蓋
+    if (isJackpot3D6(dice)) {
+      const locBonusNotes = {
+        bakery: '王炸！3 個 6 · 直接通過檢定（同時觸發麵包坊獎勵：額外多獲 1 線索）',
+        mill: '王炸！3 個 6 · 直接通過檢定（同時觸發磨坊獎勵：額外獲得 +1 AP）',
+        inn: '王炸！3 個 6 · 直接通過檢定（成功可檢視牌庫頂 2 張牌：1 保留、1 棄掉）',
+        townhall: '王炸！3 個 6 · 直接通過檢定（成功可分配 2 點治療給任意地點的隊友）',
+        belltower: '王炸！3 個 6 · 直接通過檢定（成功可二選一：本回合免費移動 或 治療 1 傷）',
+      };
+      return {
+        rawSum,
+        totalSum,
+        pass: true,
+        jackpot: true,
+        jackpotAutoPass: true,
+        conditionText: '王炸！3 個 6 · 直接通過檢定',
+        bonusNote: locBonusNotes[roll.locationId] || '王炸！3 個 6 · 直接通過檢定',
+        bakeryExtraClue: roll.locationId === 'bakery',
+        millExtraAp: roll.locationId === 'mill',
+      };
+    }
+
     const jackpot = isTriple6(dice);
 
     let pass = false;
@@ -1049,6 +1090,7 @@ const GameEngine = (() => {
       totalSum,
       pass,
       jackpot,
+      jackpotAutoPass: false,
       conditionText,
       bonusNote,
       bakeryExtraClue,
@@ -1276,6 +1318,7 @@ const GameEngine = (() => {
       totalSum: evalRes.totalSum,
       pass: evalRes.pass,
       jackpot: isTriple6(roll.rawDice) || evalRes.jackpot,
+      jackpotAutoPass: Boolean(evalRes.jackpotAutoPass),
     };
     emitEvent({
       type: 'roll_resolved',
@@ -1286,16 +1329,23 @@ const GameEngine = (() => {
       locationId: locId,
       pass: evalRes.pass,
       jackpot: state.lastRollSummary.jackpot,
+      jackpotAutoPass: state.lastRollSummary.jackpotAutoPass,
       totalSum: evalRes.totalSum,
       dice: [...roll.dice],
     });
 
-    // 1. 王炸規則：原始或調整後湊出 6-6-6 -> 直接獲 1 線索 + 抽 1 牌
+    // 1. 王炸規則：原始或調整後湊出 6-6-6 -> 直接通過檢定，並額外獲 1 線索 + 抽 1 牌
     const hadRawJackpot = isTriple6(roll.rawDice);
+    if (evalRes.jackpotAutoPass) {
+      addLog(
+        `✨ 王炸！3 個 6 · 直接通過檢定（「${player.name}」於【${locDef.name}】[${roll.dice.join(', ')}]）`,
+        'gold'
+      );
+    }
     if ((hadRawJackpot || evalRes.jackpot) && !roll.jackpotAwarded) {
       roll.jackpotAwarded = true;
       player.stats.jackpotCount += 1;
-      addLog(`✨ 王炸（6-6-6）觸發！「${player.name}」額外直接獲得 1 線索並抽 1 張牌！`, 'gold');
+      addLog(`✨ 王炸（6-6-6）額外獎勵：「${player.name}」直接獲得 1 線索並抽 1 張牌！`, 'gold');
       if (!player.dead) {
         const fromLoc = state.locations[locId].clues > 0 ? locId : null;
         grantClue(player, 1, fromLoc, '王炸 6-6-6');
@@ -1315,10 +1365,12 @@ const GameEngine = (() => {
         addLog(`❌ 祭壇 4D6 檢定失敗（[${roll.dice.join(', ')}]），消耗的 2 個線索不予退還。`, 'danger');
       }
     } else if (evalRes.pass) {
-      addLog(
-        `✅「${player.name}」於【${locDef.name}】搜證成功（[${roll.dice.join(', ')}]${roll.sumBonus ? ` ${roll.sumBonus > 0 ? '+' : ''}${roll.sumBonus}` : ''} = ${evalRes.totalSum}）！`,
-        'success'
-      );
+      if (!evalRes.jackpotAutoPass) {
+        addLog(
+          `✅「${player.name}」於【${locDef.name}】搜證成功（[${roll.dice.join(', ')}]${roll.sumBonus ? ` ${roll.sumBonus > 0 ? '+' : ''}${roll.sumBonus}` : ''} = ${evalRes.totalSum}）！`,
+          'success'
+        );
+      }
       if (!player.dead) {
         if (locId === 'bakery') {
           grantClue(player, evalRes.bakeryExtraClue ? 2 : 1, locId, locDef.name);
@@ -1975,19 +2027,14 @@ const GameEngine = (() => {
           ? `全員存活且總血量 ${totalHp} ≥ ${realistThreshold}，全身而退！`
           : `${!allAlive ? '有隊員死亡' : `總血量 ${totalHp} 未達門檻 ${realistThreshold}`}，未能達成目標。`;
       } else if (roleId === 'role_cultist') {
-        const otherDeadPlayers = state.players.filter((m) => m.id !== p.id && m.dead);
-        const autoAttributed = otherDeadPlayers.some(
-          (m) => m.deathInfo && (m.deathInfo.causePlayerId === p.id || m.deathInfo.directByOther)
-        );
-        const manualOverride = Boolean(state.cultistKillOverrides[p.id]);
-        won = otherDeadPlayers.length > 0 && (autoAttributed || manualOverride);
-        canToggleCultistIndirect = otherDeadPlayers.length > 0 && !autoAttributed;
-        if (otherDeadPlayers.length === 0) {
-          detail = '遊戲結束前無人死亡，獻祭未能完成。';
-        } else if (won) {
-          detail = `成功造成其他玩家陣亡（${otherDeadPlayers.map((m) => m.name).join('、')}），完成古神旨意！`;
+        const deadInvestigators = state.players.filter((m) => m.dead || m.hp <= 0);
+        won = Boolean(state.cultistVictoryAchieved || deadInvestigators.length > 0);
+        canToggleCultistIndirect = false;
+        if (won) {
+          const names = deadInvestigators.map((m) => m.name).join('、') || '調查員';
+          detail = `場上已有調查員陣亡（${names}），不論死因或最後傷害來源，【古神的狂信徒】直接達成勝利要求！`;
         } else {
-          detail = `場上有其他玩家陣亡（${otherDeadPlayers.map((m) => m.name).join('、')}），若判定為你間接害死可勾選下方桌遊覆核。`;
+          detail = '遊戲結束前場上無任何調查員陣亡，未能達成勝利要求。';
         }
       } else if (roleId === 'role_chronicler') {
         won = Boolean(p.escaped);
