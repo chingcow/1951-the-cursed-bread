@@ -3369,63 +3369,149 @@ button .ui-ico {
 /* ================================
    Lightbox 放大檢視（支援左右切換與明顯關閉按鈕）
    ================================ */
+/* =========================================================
+   卡牌放大檢視彈窗（Lightbox · 方案一：卡牌下方羊皮紙多語翻譯區）
+   嚴格保護原卡牌比例（零壓扁／零裁切）＋ 100dvh 內自適應捲動
+   ========================================================= */
 .lightbox-backdrop {
   position: fixed;
   inset: 0;
   z-index: 220;
-  background: rgba(8, 10, 14, 0.93);
+  background: rgba(8, 10, 14, 0.89);
   backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 20px;
-  gap: 14px;
+  padding: 14px;
   cursor: zoom-out;
+  overflow: hidden;
+}
+
+.lightbox-dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: min(860px, 94vw);
+  max-height: 94dvh;
+  padding: 16px 20px 16px;
+  border-radius: 14px;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(52, 62, 70, 0.42), rgba(28, 33, 38, 0.96) 56%, rgba(19, 23, 27, 0.98) 100%);
+  border: 1.5px solid rgba(197, 155, 95, 0.56);
+  box-shadow:
+    0 28px 72px rgba(0, 0, 0, 0.92),
+    inset 0 0 0 1px rgba(216, 204, 184, 0.08),
+    0 0 40px rgba(197, 155, 95, 0.12);
+  cursor: default;
+  overflow: hidden;
+}
+
+.lightbox-dialog.is-compact-tc {
+  width: auto;
+  min-width: min(400px, 88vw);
+  max-width: min(760px, 94vw);
+  padding: 14px 20px 14px;
+  gap: 10px;
+}
+
+.lightbox-dialog-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+  z-index: 6;
 }
 
 .lightbox-close-corner {
-  position: fixed;
-  top: 18px;
-  right: 22px;
-  z-index: 230;
-  width: 42px;
-  height: 42px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border-radius: 999px;
-  font-size: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
   font-weight: 700;
-  background: rgba(28, 34, 40, 0.92);
-  border: 1px solid rgba(197, 155, 95, 0.65);
+  line-height: 1;
+  background: rgba(28, 33, 38, 0.94);
+  border: 1.5px solid rgba(197, 155, 95, 0.68);
   color: #f3e6ce;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.65);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
 }
 
 .lightbox-close-corner:hover {
-  background: rgba(139, 38, 53, 0.72);
+  background: rgba(139, 38, 53, 0.82);
   border-color: #f0b2ba;
+  transform: scale(1.06);
 }
 
+/* 上方原卡牌展示區：嚴格鎖定 flex-shrink: 0 與原生比例，絕不壓扁 */
 .lightbox-stage {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 18px;
-  max-width: 96vw;
+  gap: 16px;
+  width: 100%;
+  max-width: 100%;
+  flex: 0 0 auto;
+  flex-shrink: 0;
+}
+
+.lightbox-art-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  flex-shrink: 0;
+}
+
+.lightbox-art-img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: min(74vw, 680px);
+  max-height: 53vh;
+  object-fit: contain;
+  flex-shrink: 0;
+  border-radius: 10px;
+  border: 1.5px solid rgba(197, 155, 95, 0.56);
+  background: #14181c;
+  box-shadow:
+    0 18px 46px rgba(0, 0, 0, 0.86),
+    0 0 28px rgba(197, 155, 95, 0.15);
+  user-select: none;
+}
+
+/* 繁體中文模式隱藏下方翻譯區，讓原卡牌放得更大更清楚 */
+.lightbox-dialog.is-compact-tc .lightbox-art-img {
+  max-height: 76vh;
+  max-width: min(82vw, 700px);
 }
 
 .lightbox-nav-btn {
-  width: 48px;
-  height: 68px;
+  width: 42px;
+  height: 60px;
   padding: 0;
   border-radius: 10px;
-  font-size: 32px;
+  font-size: 28px;
   line-height: 1;
-  background: rgba(28, 34, 40, 0.88);
+  background: rgba(28, 34, 40, 0.9);
   border: 1px solid rgba(197, 155, 95, 0.55);
   color: #f3e6ce;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65);
   flex-shrink: 0;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
 }
 
 .lightbox-nav-btn:hover {
@@ -3434,40 +3520,195 @@ button .ui-ico {
   transform: scale(1.06);
 }
 
-.lightbox-card {
-  height: min(78vh, 720px);
-  max-width: 78vw;
-  aspect-ratio: 3 / 4;
-  cursor: default;
-  border: 1px solid rgba(197, 155, 95, 0.45);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.9), 0 0 36px rgba(197, 155, 95, 0.16);
-}
-
-.lightbox-caption {
-  font-family: var(--font-serif);
-  color: var(--parchment);
-  letter-spacing: 0.06em;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  text-align: center;
-  max-width: min(620px, 90vw);
-  cursor: default;
-}
-
-.lightbox-caption-text {
+/* 分隔線與翻譯標題絲帶（對應方案一視覺層次） */
+.lb-trans-divider {
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 16px;
+  margin-top: 2px;
+  margin-bottom: -4px;
+  flex-shrink: 0;
+  z-index: 2;
+}
+
+.lb-trans-rule {
+  flex: 1 1 auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(197, 155, 95, 0.52), transparent);
+}
+
+.lb-trans-ribbon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 14px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #2d353c 0%, #1c2126 100%);
+  border: 1px solid rgba(197, 155, 95, 0.72);
+  color: #e6cb93;
+  font-family: var(--font-serif);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+}
+
+.lb-trans-ribbon svg {
+  width: 13px;
+  height: 13px;
+  color: #c59b5f;
+  flex-shrink: 0;
+}
+
+/* 下方做舊羊皮紙多語翻譯面板（#d8ccb8 背景、#c59b5f 金邊、max-height 30vh 獨立捲動） */
+.lb-parchment-panel {
+  width: 100%;
+  max-height: 30vh;
+  overflow-y: auto;
+  flex: 0 1 auto;
+  padding: 12px 18px 14px;
+  border-radius: 8px;
+  background:
+    radial-gradient(circle at 18% 12%, rgba(232, 222, 202, 0.55), transparent 55%),
+    linear-gradient(180deg, #dfd4c1 0%, #d8ccb8 54%, #cbbca1 100%);
+  border: 1.5px solid #c59b5f;
+  box-shadow:
+    inset 0 0 0 1px rgba(108, 82, 46, 0.28),
+    inset 0 0 24px rgba(82, 62, 34, 0.16),
+    0 10px 28px rgba(0, 0, 0, 0.55);
+  color: #211a14;
+  font-family: var(--font-sans);
+  line-height: 1.52;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(138, 102, 48, 0.65) rgba(108, 82, 46, 0.14);
+}
+
+.lb-parchment-panel::-webkit-scrollbar {
+  width: 6px;
+}
+
+.lb-parchment-panel::-webkit-scrollbar-track {
+  background: rgba(94, 72, 42, 0.14);
+  border-radius: 99px;
+}
+
+.lb-parchment-panel::-webkit-scrollbar-thumb {
+  background: rgba(145, 106, 52, 0.62);
+  border-radius: 99px;
+}
+
+.lb-parchment-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.lb-parchment-meta-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lb-parchment-cat {
+  display: inline-flex;
+  align-items: center;
+  padding: 1.5px 8px;
+  border-radius: 999px;
+  background: rgba(45, 53, 60, 0.14);
+  border: 1px solid rgba(94, 72, 42, 0.36);
+  color: #3a2d1f;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.lb-parchment-counter {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #5b462b;
+}
+
+.lb-parchment-lang {
+  font-family: var(--font-serif);
+  font-size: 11px;
+  font-weight: 700;
+  color: #4b3822;
+  letter-spacing: 0.06em;
+  flex-shrink: 0;
+}
+
+.lb-parchment-title {
+  margin: 0 0 8px;
+  text-align: center;
+  font-family: var(--font-serif);
+  font-size: clamp(14.5px, 1.5vw, 18px);
+  font-weight: 800;
+  color: #19130d;
+  letter-spacing: 0.03em;
+  line-height: 1.3;
+}
+
+.lb-parchment-field {
+  margin: 0 0 7px;
+  font-size: 12.5px;
+  color: #272018;
+  line-height: 1.54;
+}
+
+.lb-parchment-field.is-story {
+  color: #362c22;
+}
+
+.lb-parchment-field .is-italic {
+  font-style: italic;
+}
+
+.lb-field-label {
+  color: #1c150e;
+  font-weight: 800;
+  margin-right: 4px;
+}
+
+.lb-parchment-objective {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: rgba(45, 35, 22, 0.085);
+  border: 1px solid rgba(138, 102, 48, 0.48);
+  font-size: 12.5px;
+  color: #1b140d;
+  line-height: 1.55;
+}
+
+/* 繁體中文精簡標題列（隱藏翻譯框時呈現） */
+.lightbox-tc-bar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(20, 25, 30, 0.82);
+  border: 1px solid rgba(197, 155, 95, 0.34);
+  flex-shrink: 0;
+}
+
+.lightbox-title {
+  font-family: var(--font-serif);
+  font-size: 14.5px;
   font-weight: 700;
   color: #f4e7ce;
+  letter-spacing: 0.04em;
 }
 
 .lightbox-counter {
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 11.5px;
   padding: 2px 8px;
   border-radius: 999px;
   background: rgba(197, 155, 95, 0.2);
@@ -3475,11 +3716,35 @@ button .ui-ico {
   color: var(--gold-bright);
 }
 
-.lightbox-subtitle {
-  font-family: var(--font-sans);
-  font-size: 12.5px;
-  color: var(--parchment-dim);
-  line-height: 1.5;
+/* iPad 橫向與低高度螢幕：確保原卡比例不被壓縮、關閉鈕與羊皮紙面板皆在可視區內 */
+@media (max-height: 820px) {
+  .lightbox-dialog {
+    padding: 12px 16px 12px;
+    gap: 7px;
+  }
+  .lightbox-art-img {
+    max-height: 50vh;
+  }
+  .lightbox-dialog.is-compact-tc .lightbox-art-img {
+    max-height: 74vh;
+  }
+  .lb-parchment-panel {
+    max-height: 29vh;
+    padding: 10px 14px 11px;
+  }
+  .lb-parchment-title {
+    margin-bottom: 5px;
+    font-size: 14.5px;
+  }
+  .lb-parchment-field,
+  .lb-parchment-objective {
+    font-size: 11.8px;
+    line-height: 1.46;
+  }
+  .lb-parchment-objective {
+    padding: 6px 10px;
+    margin-top: 6px;
+  }
 }
 
 /* 滾動條微調 */

@@ -2287,21 +2287,683 @@ const I18N = (() => {
     return basePath;
   }
 
-  // 根據圖片路徑自動反查對應卡牌／地點／身分／階段／結局的當前語系文字說明（供 Lightbox 與卡圖詳情顯示）
+  // =========================================================================
+  // 方案一（卡牌下方羊皮紙多語翻譯面板）：全套 39 張卡牌＋牌背四段式結構化翻譯
+  // 包含：(a) 標題 Title、(b) 出現／觸發時機 Timing、(c) 背景故事／引言 Story、(d) 任務目標／卡牌效果 Effect
+  // =========================================================================
+  const DETAIL_LABELS = {
+    'zh-Hant': {
+      ribbon: '原卡詳解',
+      langTag: '繁',
+      stageTiming: '【出現時間】',
+      stageStory: '【背景故事】',
+      stageEffect: '【任務目標】',
+      endingTiming: '【觸發條件】',
+      endingStory: '【終章紀事】',
+      endingEffect: '【結局結算】',
+      locTiming: '【地點配置】',
+      locStory: '【現場紀實】',
+      locEffect: '【檢定與效果】',
+      roleTiming: '【身分歸屬】',
+      roleStory: '【人物檔案】',
+      roleEffect: '【勝利條件與特性】',
+      cardTiming: '【使用時機】',
+      cardStory: '【調查筆記】',
+      cardEffect: '【卡牌效果】',
+      weakTiming: '【觸發時機】',
+      weakStory: '【異變徵兆】',
+      weakEffect: '【強制效果】',
+    },
+    'zh-Hans': {
+      ribbon: '简体中文翻译 · TRANSLATION',
+      langTag: '简',
+      stageTiming: '【出现时间】',
+      stageStory: '【背景故事】',
+      stageEffect: '【任务目标】',
+      endingTiming: '【触发条件】',
+      endingStory: '【终章纪事】',
+      endingEffect: '【结局结算】',
+      locTiming: '【地点配置】',
+      locStory: '【现场纪实】',
+      locEffect: '【检定与效果】',
+      roleTiming: '【身份归属】',
+      roleStory: '【人物档案】',
+      roleEffect: '【胜利条件与特性】',
+      cardTiming: '【使用时机】',
+      cardStory: '【调查笔记】',
+      cardEffect: '【卡牌效果】',
+      weakTiming: '【触发时机】',
+      weakStory: '【异变征兆】',
+      weakEffect: '【强制效果】',
+    },
+    en: {
+      ribbon: 'ENGLISH TRANSLATION · 翻译',
+      langTag: 'EN',
+      stageTiming: '[TIMING]',
+      stageStory: '[STORY]',
+      stageEffect: '[OBJECTIVE]',
+      endingTiming: '[TRIGGER]',
+      endingStory: '[EPILOGUE]',
+      endingEffect: '[RESOLUTION]',
+      locTiming: '[LOCATION SETUP]',
+      locStory: '[FIELD NOTES]',
+      locEffect: '[CHECK & EFFECT]',
+      roleTiming: '[ASSIGNMENT]',
+      roleStory: '[DOSSIER]',
+      roleEffect: '[VICTORY & TRAITS]',
+      cardTiming: '[TIMING]',
+      cardStory: '[FLAVOR]',
+      cardEffect: '[EFFECT]',
+      weakTiming: '[TRIGGER]',
+      weakStory: '[OMEN]',
+      weakEffect: '[MANDATORY EFFECT]',
+    },
+  };
+
+  const CARD_DETAIL_LORE = {
+    // --- 階段任務卡 (3) ---
+    stage_1: {
+      'zh-Hant': {
+        timing: '遊戲開場即揭露並啟用。所有調查員初始位於【聖心市立醫院】展開調查。',
+        story: '8 月 16 日，村莊迎來第一批在沉睡與迷惘中浮現的病患。病床上的患者精神渙散、胡言亂語，有人低聲呢喃著怪異的詞句，也有人在不安中抓緊床單。你們察覺這絕非尋常的疾病，一場足以吞噬整座村莊的大災難正在悄然逼近——必須趕在一切失控之前，找出異狀的起點並阻止它。',
+      },
+      'zh-Hans': {
+        timing: '游戏开场即揭露其线索。所有调查员初始位于【圣心市立医院】展开调查。',
+        story: '8 月 16 日，村庄迎来第一批在沉睡与迷惘中浮现的病患。病床上的患者精神涣散、胡言乱语，有人低声呢喃着怪异的词句，也有人在不安中抓紧床单。你们察觉这绝非寻常的疾病，一场足以吞噬整座村庄的大灾难正在悄然逼近——必须赶在一切失控之前，找出异状的起点并阻止它。',
+      },
+      en: {
+        timing: 'Revealed immediately at game start. All investigators begin at Sacré-Cœur Municipal Hospital.',
+        story: 'August 16. The first wave of delirium emerges in Pont-Saint-Esprit. Patients thrash in hospital beds, muttering frantic prophecies as an unnatural, sickening stench of spoiled grain fills the air. A dark outbreak is imminent—uncover the origin before chaos swallows the village.',
+      },
+    },
+    stage_2: {
+      'zh-Hant': {
+        timing: '當階段一線索上繳完成且除隊長外所有存活調查員（1 人局為自己）抵達【聖堂樓閣】時翻開。',
+        story: '閣樓塵封的祈禱室裡藏著手抄羊皮紙與詭譎的麥穗徽記。你們各自讀到了不同的真相——有人誓言守護村莊，有人只求保全性命，也有人在低語中聽見了來自深淵的召喚。信任從這一刻開始裂解。',
+      },
+      'zh-Hans': {
+        timing: '当阶段一线索上缴完成且除队长外所有存活调查员（1 人局为自己）抵达【圣堂楼阁】时翻开。',
+        story: '阁楼尘封的祈祷室里藏着手抄羊皮纸与诡谲的麦穗徽记。你们各自读到了不同的真相——有人誓言守护村庄，有人只求保全性命，也有人在低语中听见了来自深渊的召唤。信任从这一刻开始裂解。',
+      },
+      en: {
+        timing: 'Revealed once Stage I Clues are submitted and every living non-Captain investigator (or solo player) reaches the Sanctum Attic.',
+        story: 'Inside the dust-choked loft lie hand-copied parchments and blighted wheat sigils. Each investigator reads a different truth—some vow to save the town, some calculate survival, and one hears an older voice answering from the dark. Trust fractures here.',
+      },
+    },
+    stage_3: {
+      'zh-Hant': {
+        timing: '階段二全隊累積並於【聖心市立醫院】獻上「玩家人數 × 2」個線索後翻開。',
+        story: '午夜鐘聲在隆河河谷迴盪，受污染的麵粉已滲入整座小鎮的血脈。村郊荒廢石壇燃起幽暗火光，披袍人影正齊聲吟誦不可名狀的禱詞——這是阻止奉獻典禮的最後機會。',
+      },
+      'zh-Hans': {
+        timing: '阶段二全队累积并于【圣心市立医院】献上「玩家人数 × 2」个线索后翻开。',
+        story: '午夜钟声在隆河河谷回荡，受污染的面粉已渗入整座小镇的血脉。村郊荒废石坛燃起幽暗火光，披袍人影正齐声吟诵不可名状的祷词——这是阻止奉献典礼的最后机会。',
+      },
+      en: {
+        timing: 'Revealed after submitting [Player Count × 2] Clues at Sacré-Cœur Municipal Hospital during Stage II.',
+        story: 'Midnight bells toll across the Rhône valley as tainted flour courses through the town’s veins. Pale fire flares atop the Outskirts Altar while robed silhouettes chant an unspeakable liturgy—this is the final hour to break the ritual.',
+      },
+    },
+
+    // --- 結局卡 (2) ---
+    ending_1: {
+      'zh-Hant': {
+        timing: '階段三期間，任意調查員在【村郊祭壇】消耗 1 AP 與 2 線索並通過 4D6（至少 3 粒相同）檢定時觸發。',
+        story: '祭壇石碑在黎明前的寒風中碎裂，縈繞河谷數日的甜膩霉味隨晨霧緩緩散去。倖存者望著重歸寂靜的石橋，深知某些裂痕永遠無法癒合，但至少今夜深淵並未吞噬這座小鎮。',
+      },
+      'zh-Hans': {
+        timing: '阶段三期间，任意调查员在【村郊祭坛】消耗 1 AP 与 2 线索并通过 4D6（至少 3 粒相同）检定时触发。',
+        story: '祭坛石碑在黎明前的寒风中碎裂，萦绕河谷数日的甜腻霉味随晨雾缓缓散去。幸存者望着重归寂静的石桥，深知某些裂痕永远无法愈合，但至少今夜深渊并未吞噬这座小镇。',
+      },
+      en: {
+        timing: 'Triggered in Stage III when an investigator spends 1 AP and 2 Clues at the Outskirts Altar and passes the 4D6 check (at least 3 matching dice).',
+        story: 'The monolith cracks beneath the pre-dawn wind, and the cloying stench of ergot drifts away with the river fog. Survivors gaze across the silent stone bridge—some scars will never fade, yet tonight the abyss was denied its harvest.',
+      },
+    },
+    ending_2: {
+      'zh-Hant': {
+        timing: '共同牌庫達到抽乾上限（1–2 人局第 1 次；3–4 人局第 2 次）、全員陣亡，或場上已無線索可推進時立即觸發。',
+        story: '鐘樓的巨鐘自行敲響，整條街巷在猩紅幻覺中陷入狂亂舞蹈。受詛咒的麵包終究完成了它的獻祭，1951 年的夏末之夜從所有官方檔案中被匆匆抹去。',
+      },
+      'zh-Hans': {
+        timing: '共同牌库达到抽干上限（1–2 人局第 1 次；3–4 人局第 2 次）、全员阵亡，或场上已无线索可推进时立即触发。',
+        story: '钟楼的巨钟自行敲响，整条街巷在猩红幻觉中陷入狂乱舞蹈。受诅咒的面包终究完成了它的献祭，1951 年的夏末之夜从所有官方档案中被匆匆抹去。',
+      },
+      en: {
+        timing: 'Triggered immediately when the shared deck exhausts its limit (1st exhaustion in 1–2P; 2nd in 3–4P), all investigators die, or no Clues remain to progress.',
+        story: 'The belfry tolls by no mortal hand as the cobbled streets erupt into crimson delirium. The cursed bread completes its offering, and that August night of 1951 is quietly scrubbed from every official ledger.',
+      },
+    },
+
+    // --- 8 大地點卡 ---
+    hospital: {
+      'zh-Hant': {
+        timing: '起點地點（線索：人數 × 3）。連接：【聖母廣場與老麵包坊】。階段一須先上繳線索才能離院。',
+        story: '鐵架病床排滿潮濕長廊，石膏牆面映著昏黃煤油燈影。醫生們束手無策，只能反覆記錄病患口中提及的「黑麥與河水」。',
+      },
+      'zh-Hans': {
+        timing: '起点地点（线索：人数 × 3）。连接：【圣母广场与老面包坊】。阶段一须先上缴线索才能离院。',
+        story: '铁架病床排满潮湿长廊，石膏墙面映着昏黄煤油灯影。医生们束手无策，只能反复记录病患口中提及的「黑麦与河水」。',
+      },
+      en: {
+        timing: 'Starting location (Clues: Players × 3). Connects to: Notre-Dame Square & Old Bakery. Stage I Clues must be submitted before leaving.',
+        story: 'Iron cots line the damp corridor beneath flickering oil lamps. Helpless physicians scribble frantic transcripts of patients raving about black grain and rising river water.',
+      },
+    },
+    attic: {
+      'zh-Hant': {
+        timing: '探索地點（線索：人數 + 2）。連接：【老麵包坊】、【鐘樓與地下聖堂】。多人局【隊長禁入】。',
+        story: '窄陡木梯通往積滿灰塵的閣樓密室，破碎彩窗濾出冷冽月光，桌上攤開著未署名的禁忌祈禱錄。',
+      },
+      'zh-Hans': {
+        timing: '探索地点（线索：人数 + 2）。连接：【老面包坊】、【钟楼与地下圣堂】。多人局【队长禁入】。',
+        story: '窄陡木梯通往积满灰尘的阁楼密室，破碎彩窗滤出冷冽月光，桌上摊开着未署名的禁忌祈祷录。',
+      },
+      en: {
+        timing: 'Exploration site (Clues: Players + 2). Connects to: Old Bakery, Bell Tower & Crypt. Captain Forbidden in 2–4P games.',
+        story: 'A narrow timber stair climbs into a dust-choked chamber. Shattered stained glass spills pale moonlight across unsigned pages of forbidden scripture.',
+      },
+    },
+    bakery: {
+      'zh-Hant': {
+        timing: '樞紐地點（線索：人數 × 2）。連接：【市立醫院】、【聖堂樓閣】、【水車磨坊】、【鎮公所】。',
+        story: '熄火的磚窯仍殘留焦苦麥香，散落石板地的焦黑麵包屑彷彿帶著不自然的紫黑色菌斑。',
+      },
+      'zh-Hans': {
+        timing: '枢纽地点（线索：人数 × 2）。连接：【市立医院】、【圣堂楼阁】、【水车磨坊】、【镇公所】。',
+        story: '熄火的砖窑仍残留焦苦麦香，散落石板地的焦黑面包屑仿佛带着不自然的紫黑色菌斑。',
+      },
+      en: {
+        timing: 'Central hub (Clues: Players × 2). Connects to: Hospital, Sanctum Attic, Watermill, Town Hall.',
+        story: 'The cold brick ovens still exhale a bitter scent of scorched rye. Crumbled loaves litter the flagstones, veined with unnatural violet-black blight.',
+      },
+    },
+    mill: {
+      'zh-Hant': {
+        timing: '探索地點（線索：人數 × 2）。連接：【老麵包坊】、【河畔旅店與秘密閣樓】。',
+        story: '隆河急流推動吱呀作響的木製水車，石磨縫隙裡夾雜著來源不明的深紫色穀粉與潮濕麻袋。',
+      },
+      'zh-Hans': {
+        timing: '探索地点（线索：人数 × 2）。连接：【老面包坊】、【河畔旅店与秘密阁楼】。',
+        story: '隆河急流推动吱呀作响的木制水车，石磨缝隙里夹杂着来源不明的深紫色谷粉与潮湿麻袋。',
+      },
+      en: {
+        timing: 'Exploration site (Clues: Players × 2). Connects to: Old Bakery, Riverside Inn & Secret Loft.',
+        story: 'The rushing Rhône turns the groaning timber wheel. Deep-violet dust clings inside the millstone grooves beside unmarked, damp burlap sacks.',
+      },
+    },
+    inn: {
+      'zh-Hant': {
+        timing: '探索地點（線索：人數 + 2）。連接：【水車磨坊】、【鎮公所】、【村郊祭壇】。',
+        story: '河畔旅店早已緊閉門窗，唯獨二樓秘密閣樓留有外鄉旅客匆忙撤離時遺落的信箋與密碼本。',
+      },
+      'zh-Hans': {
+        timing: '探索地点（线索：人数 + 2）。连接：【水车磨坊】、【镇公所】、【村郊祭坛】。',
+        story: '河畔旅店早已紧闭门窗，唯独二楼秘密阁楼留有外乡旅客匆忙撤离时遗落的信笺与密码本。',
+      },
+      en: {
+        timing: 'Exploration site (Clues: Players + 2). Connects to: Watermill, Town Hall, Outskirts Altar.',
+        story: 'Shutters are bolted across the riverside tavern, yet its hidden upper loft still holds letters and a cipher ledger abandoned in frantic haste.',
+      },
+    },
+    townhall: {
+      'zh-Hant': {
+        timing: '探索地點（線索：人數 + 2）。連接：【老麵包坊】、【河畔旅店】、【鐘樓與地下聖堂】。',
+        story: '電報機仍在斷續敲擊無意義的摩斯雜訊，成堆的糧食調撥公文與隔離命令被胡亂揉成一團。',
+      },
+      'zh-Hans': {
+        timing: '探索地点（线索：人数 + 2）。连接：【老面包坊】、【河畔旅店】、【钟楼与地下圣堂】。',
+        story: '电报机仍在断续敲击无意义的摩斯杂讯，成堆的粮食调拨公文与隔离命令被胡乱揉成一团。',
+      },
+      en: {
+        timing: 'Exploration site (Clues: Players + 2). Connects to: Old Bakery, Riverside Inn, Bell Tower & Crypt.',
+        story: 'The telegraph key chatters with broken static while grain shipment manifests and unsigned quarantine decrees lie crumpled across the oak floor.',
+      },
+    },
+    belltower: {
+      'zh-Hant': {
+        timing: '探索地點（線索：人數 + 2）。連接：【聖堂樓閣】、【鎮公所】、【村郊祭壇】。',
+        story: '螺旋石階直通陰冷地下聖堂，古老石棺上刻滿被刻意刮除卻仍可辨認的異教祭祀紋樣。',
+      },
+      'zh-Hans': {
+        timing: '探索地点（线索：人数 + 2）。连接：【圣堂楼阁】、【镇公所】、【村郊祭坛】。',
+        story: '螺旋石阶直通阴冷地下圣堂，古老石棺上刻满被刻意刮除却仍可辨认的异教祭祀纹样。',
+      },
+      en: {
+        timing: 'Exploration site (Clues: Players + 2). Connects to: Sanctum Attic, Town Hall, Outskirts Altar.',
+        story: 'Spiral stone stairs descend into a freezing subterranean crypt where ancient sarcophagi bear half-chiseled, heretical ritual carvings.',
+      },
+    },
+    altar: {
+      'zh-Hant': {
+        timing: '終局地點（線索：0）。連接：【河畔旅店】、【鐘樓與地下聖堂】。僅階段三可執行祭壇檢定。',
+        story: '小鎮外圍的枯樹林深處矗立著浸染暗紅的古石祭壇，扭曲的麥束環繞著尚未熄滅的青色火盆。',
+      },
+      'zh-Hans': {
+        timing: '终局地点（线索：0）。连接：【河畔旅店】、【钟楼与地下圣堂】。仅阶段三可执行祭坛检定。',
+        story: '小镇外围的枯树林深处矗立着浸染暗红的古石祭坛，扭曲的麦束环绕着尚未熄灭的青色火盆。',
+      },
+      en: {
+        timing: 'Finale location (Clues: 0). Connects to: Riverside Inn, Bell Tower & Crypt. Altar Check available in Stage III.',
+        story: 'Deep within the dead woods beyond the village stands a blood-darkened stone altar ringed by braided blighted wheat and pale green braziers.',
+      },
+    },
+
+    // --- 5 張人物／身分辨認卡 ---
+    role_captain: {
+      'zh-Hant': {
+        timing: '開局公開身分（全隊固定 1 名，初始 8 HP 上限）。',
+        story: '經驗老到的前線調查指揮官，提著黃銅油燈走在最前方，以血肉之軀替身後的同伴擋下黑夜中撲來的惡意。',
+      },
+      'zh-Hans': {
+        timing: '开局公开身份（全队固定 1 名，初始 8 HP 上限）。',
+        story: '经验老到的前线调查指挥官，提着黄铜油灯走在最前方，以血肉之躯替身后的同伴挡下黑夜中扑来的恶意。',
+      },
+      en: {
+        timing: 'Public role assigned at setup (1 per team, 8 max HP).',
+        story: 'A weathered field commander bearing the brass lantern at the vanguard, stepping between their companions and whatever stalks the fog.',
+      },
+    },
+    role_investigator: {
+      'zh-Hant': {
+        timing: '階段二秘密抽取（牌堆共 3 張；初始 6 HP 上限）。',
+        story: '即便目睹理智邊緣的幻象，你依然堅守調查員的誓言：在黎明之前查明真相、阻止祭壇典禮。',
+      },
+      'zh-Hans': {
+        timing: '阶段二秘密抽取（牌堆共 3 张；初始 6 HP 上限）。',
+        story: '即便目睹理智边缘的幻象，你依然坚守调查员的誓言：在黎明之前查明真相、阻止祭坛典礼。',
+      },
+      en: {
+        timing: 'Secretly dealt in Stage II (3 copies in identity deck; 6 max HP).',
+        story: 'Even as hallucinations claw at your sanity, you hold fast to your oath: uncover the truth and halt the ritual before dawn.',
+      },
+    },
+    role_realist: {
+      'zh-Hant': {
+        timing: '階段二秘密抽取（牌堆共 1 張；初始 6 HP 上限）。',
+        story: '英雄主義只會讓人白白送命。比起虛無縹緲的救贖，你更在乎這支隊伍能否全體活著走出河谷。',
+      },
+      'zh-Hans': {
+        timing: '阶段二秘密抽取（牌堆共 1 张；初始 6 HP 上限）。',
+        story: '英雄主义只会让人白白送命。比起虚无缥缈的救赎，你更在乎这支队伍能否全体活着走出河谷。',
+      },
+      en: {
+        timing: 'Secretly dealt in Stage II (1 copy in identity deck; 6 max HP).',
+        story: 'Heroics only fill graves. Far above pious miracles, your cold calculation demands that every member walks out of the valley alive.',
+      },
+    },
+    role_cultist: {
+      'zh-Hant': {
+        timing: '階段二秘密抽取（牌堆共 1 張；初始 6 HP 上限）。',
+        story: '當第一片受詛咒的麵包落入喉間，你便聽見了古老存在在血脈中發出的低笑——只要有人倒下，獻祭便已成立。',
+      },
+      'zh-Hans': {
+        timing: '阶段二秘密抽取（牌堆共 1 张；初始 6 HP 上限）。',
+        story: '当第一片受诅咒的面包落入喉间，你便听见了古老存在在血脉中发出的低笑——只要有人倒下，献祭便已成立。',
+      },
+      en: {
+        timing: 'Secretly dealt in Stage II (1 copy in identity deck; 6 max HP).',
+        story: 'Since the first bite of blighted bread, you have heard the Old God laughing in your veins—if even a single soul falls, the tribute is sealed.',
+      },
+    },
+    role_chronicler: {
+      'zh-Hant': {
+        timing: '階段二秘密抽取（牌堆共 1 張；初始 6 HP 上限）。',
+        story: '鎮民的死活與你無關，唯有將這份世紀禁忌的實證完整帶離村莊，才能讓世人見證真正的恐懼。',
+      },
+      'zh-Hans': {
+        timing: '阶段二秘密抽取（牌堆共 1 张；初始 6 HP 上限）。',
+        story: '镇民的死活与你无关，唯有将这份世纪禁忌的实证完整带离村庄，才能让世人见证真正的恐惧。',
+      },
+      en: {
+        timing: 'Secretly dealt in Stage II (1 copy in identity deck; 6 max HP).',
+        story: 'The villagers’ fate means nothing beside the truth itself. Seize enough evidence and flee the altar alone so the chronicle endures.',
+      },
+    },
+
+    // --- 骰子調整卡 (4) ---
+    dice_intuition: {
+      'zh-Hant': {
+        timing: '自己擲骰結果出現後、最終結算前打出（不耗 AP，計入每回合 3 張出牌上限；牌庫共 4 張）。',
+        story: '一閃而逝的第六感讓你停下動作，在最後一瞬修正了原本會鑄成大錯的判斷。',
+      },
+      'zh-Hans': {
+        timing: '自己掷骰结果出现后、最终结算前打出（不耗 AP，计入每回合 3 张出牌上限；牌库共 4 张）。',
+        story: '一闪而逝的第六感让你停下动作，在最后一瞬修正了原本会铸成大错的判断。',
+      },
+      en: {
+        timing: 'Play after your roll, before final resolution (0 AP, counts toward 3 plays/turn; 4 copies in deck).',
+        story: 'A sudden prickle of instinct stays your hand, nudging a perilous misstep back onto steady ground.',
+      },
+    },
+    dice_double: {
+      'zh-Hant': {
+        timing: '自己擲骰結果出現後、最終結算前打出（不耗 AP，計入出牌上限；牌庫共 3 張）。',
+        story: '雙重比對筆記與現場痕跡，精準收斂每一個微小誤差。',
+      },
+      'zh-Hans': {
+        timing: '自己掷骰结果出现后、最终结算前打出（不耗 AP，计入出牌上限；牌库共 3 张）。',
+        story: '双重比对笔记与现场痕迹，精准收敛每一个微小误差。',
+      },
+      en: {
+        timing: 'Play after your roll, before final resolution (0 AP, counts toward 3 plays/turn; 3 copies in deck).',
+        story: 'Cross-checking ledger notes against physical traces tightens every margin in your favor.',
+      },
+    },
+    dice_flip: {
+      'zh-Hant': {
+        timing: '自己擲骰結果出現後、最終結算前打出（不耗 AP，計入出牌上限；牌庫共 3 張）。',
+        story: '命運的天平往往只懸於一念之間——翻過硬幣的另一面，或許正是生機。',
+      },
+      'zh-Hans': {
+        timing: '自己掷骰结果出现后、最终结算前打出（不耗 AP，计入出牌上限；牌库共 3 张）。',
+        story: '命运的天平往往只悬于一念之间——翻过硬币的另一面，或许正是生机。',
+      },
+      en: {
+        timing: 'Play after your roll, before final resolution (0 AP, counts toward 3 plays/turn; 3 copies in deck).',
+        story: 'Fate balances on a knife-edge—turn the die to its unseen opposite face and defy the omen.',
+      },
+    },
+    dice_allin: {
+      'zh-Hant': {
+        timing: '自己擲骰結果出現後、最終結算前打出（不耗 AP，計入出牌上限；牌庫共 2 張）。',
+        story: '你咬緊牙關壓上全部籌碼，寧可以傷痛換取突破迷霧的唯一缺口。',
+      },
+      'zh-Hans': {
+        timing: '自己掷骰结果出现后、最终结算前打出（不耗 AP，计入出牌上限；牌库共 2 张）。',
+        story: '你咬紧牙关压上全部筹码，宁可以伤痛换取突破迷雾的唯一缺口。',
+      },
+      en: {
+        timing: 'Play after your roll, before final resolution (0 AP, counts toward 3 plays/turn; 2 copies in deck).',
+        story: 'Gritting your teeth, you pay in blood to force an impossible breakthrough through the mist.',
+      },
+    },
+
+    // --- 自身行動與生存卡 (5) ---
+    self_deep_heal: {
+      'zh-Hant': {
+        timing: '自己回合行動階段打出（限對自己使用，不耗 AP，計入出牌上限；牌庫共 2 張）。',
+        story: '珍貴的濃縮藥瓶散發刺鼻草藥與乙醚氣味，能迅速穩住瀕臨崩潰的傷勢。',
+      },
+      'zh-Hans': {
+        timing: '自己回合行动阶段打出（限对自己使用，不耗 AP，计入出牌上限；牌库共 2 张）。',
+        story: '珍贵的浓缩药瓶散发刺鼻草药与乙醚气味，能迅速稳住濒临崩溃的伤势。',
+      },
+      en: {
+        timing: 'Play during your Action Phase (self only, 0 AP, counts toward 3 plays/turn; 2 copies in deck).',
+        story: 'A rare vial of concentrated ether and tincture, sharp enough to pull a faltering body back from the brink.',
+      },
+    },
+    self_sedative: {
+      'zh-Hant': {
+        timing: '自己回合行動階段打出（限對自己使用，不耗 AP，計入出牌上限；牌庫共 3 張）。',
+        story: '一小劑鎮靜針劑平息了指尖的顫抖，讓你得以重新握穩手中的提燈。',
+      },
+      'zh-Hans': {
+        timing: '自己回合行动阶段打出（限对自己使用，不耗 AP，计入出牌上限；牌库共 3 张）。',
+        story: '一小剂镇静针剂平息了指尖的颤抖，让你得以重新握稳手中的提灯。',
+      },
+      en: {
+        timing: 'Play during your Action Phase (self only, 0 AP, counts toward 3 plays/turn; 3 copies in deck).',
+        story: 'A measured dose stills the tremor in your fingers long enough to keep the lantern steady.',
+      },
+    },
+    self_adrenaline: {
+      'zh-Hant': {
+        timing: '自己回合行動階段打出（限對自己使用，不耗 AP，計入出牌上限；牌庫共 4 張）。',
+        story: '恐懼與求生本能點燃了全身神經，你的步伐在石板巷弄間驟然加快。',
+      },
+      'zh-Hans': {
+        timing: '自己回合行动阶段打出（限对自己使用，不耗 AP，计入出牌上限；牌库共 4 张）。',
+        story: '恐惧与求生本能点燃了全身神经，你的步伐在石板巷弄间骤然加快。',
+      },
+      en: {
+        timing: 'Play during your Action Phase (self only, 0 AP, counts toward 3 plays/turn; 4 copies in deck).',
+        story: 'Dread and survival instinct ignite your nerves, driving you forward through the dark alleys.',
+      },
+    },
+    self_calm_search: {
+      'zh-Hant': {
+        timing: '自己回合行動階段打出（限對自己使用，不耗 AP，計入出牌上限；牌庫共 3 張）。',
+        story: '深吸一口冰冷夜風，你在混亂的現場中冷靜翻檢出被他人忽略的物資。',
+      },
+      'zh-Hans': {
+        timing: '自己回合行动阶段打出（限对自己使用，不耗 AP，计入出牌上限；牌库共 3 张）。',
+        story: '深吸一口冰冷夜风，你在混乱的现场中冷静翻检出被他人忽略的物资。',
+      },
+      en: {
+        timing: 'Play during your Action Phase (self only, 0 AP, counts toward 3 plays/turn; 3 copies in deck).',
+        story: 'Drawing a slow breath of cold night air, you methodically uncover supplies overlooked in the panic.',
+      },
+    },
+    self_shortcut: {
+      'zh-Hant': {
+        timing: '自己回合行動階段打出（限對自己使用，不耗 AP，計入出牌上限；牌庫共 3 張）。',
+        story: '穿過滿佈青苔的窄巷與鐵門，你繞開了街口警戒，搶先一步抵達目的地。',
+      },
+      'zh-Hans': {
+        timing: '自己回合行动阶段打出（限对自己使用，不耗 AP，计入出牌上限；牌库共 3 张）。',
+        story: '穿过满布青苔的窄巷与铁门，你绕开了街口警戒，抢先一步抵达目的地。',
+      },
+      en: {
+        timing: 'Play during your Action Phase (self only, 0 AP, counts toward 3 plays/turn; 3 copies in deck).',
+        story: 'Slipping through moss-slick back alleys and rusted gates, you bypass street blockades with silent speed.',
+      },
+    },
+
+    // --- 幫助卡牌 (6) ---
+    help_firstaid: {
+      'zh-Hant': {
+        timing: '自己回合行動階段打出（可指定全場任意玩家，不耗 AP；僅 2–4 人局加入，共 3 張）。',
+        story: '你迅速遞出沾滿碘酒氣味的急救包，為身處險境的同伴包紮止血。',
+      },
+      'zh-Hans': {
+        timing: '自己回合行动阶段打出（可指定全场任意玩家，不耗 AP；仅 2–4 人局加入，共 3 张）。',
+        story: '你迅速递出沾满碘酒气味的急救包，为身处险境的同伴包扎止血。',
+      },
+      en: {
+        timing: 'Play during your Action Phase on any investigator (0 AP; 2–4P deck only, 3 copies).',
+        story: 'You pass an iodine-scented field kit across the dark, binding an ally’s wounds before shock sets in.',
+      },
+    },
+    help_support: {
+      'zh-Hant': {
+        timing: '任意玩家（含隊友或 AI）擲骰結算前可隨時插隊打出（不耗 AP；僅 2–4 人局加入，共 3 張）。',
+        story: '關鍵時刻的一聲提醒——或是刻意推偏的一把——足以徹底改寫這次檢定的結局。',
+      },
+      'zh-Hans': {
+        timing: '任意玩家（含队友或 AI）掷骰结算前可随时插队打出（不耗 AP；仅 2–4 人局加入，共 3 张）。',
+        story: '关键时刻的一声提醒——或是刻意推偏的一把——足以彻底改写这次检定的结局。',
+      },
+      en: {
+        timing: 'Play during any investigator’s roll before resolution (0 AP; 2–4P deck only, 3 copies).',
+        story: 'A sharp callout at the crucial second—or a subtle sabotage—can overturn the outcome of any check.',
+      },
+    },
+    help_burden: {
+      'zh-Hant': {
+        timing: '自己回合行動階段打出（可指定全場任意玩家，不耗 AP；僅 2–4 人局加入，共 2 張）。',
+        story: '接過同伴肩上的器材與沉重檔案，讓對方得以騰出雙手爭取寶貴時間。',
+      },
+      'zh-Hans': {
+        timing: '自己回合行动阶段打出（可指定全场任意玩家，不耗 AP；仅 2–4 人局加入，共 2 张）。',
+        story: '接过同伴肩上的器材与沉重档案，让对方得以腾出双手争取宝贵时间。',
+      },
+      en: {
+        timing: 'Play during your Action Phase on any investigator (0 AP; 2–4P deck only, 2 copies).',
+        story: 'Shouldering part of your companion’s heavy gear frees them to act with renewed urgency.',
+      },
+    },
+    help_guide: {
+      'zh-Hant': {
+        timing: '自己回合行動階段打出（可指定全場任意玩家，不耗 AP；僅 2–4 人局加入，共 2 張）。',
+        story: '沿著你提前在牆角留下的粉筆記號，同伴得以在濃霧中迅速通行。',
+      },
+      'zh-Hans': {
+        timing: '自己回合行动阶段打出（可指定全场任意玩家，不耗 AP；仅 2–4 人局加入，共 2 张）。',
+        story: '沿着你提前在墙角留下的粉笔记号，同伴得以在浓雾中迅速通行。',
+      },
+      en: {
+        timing: 'Play during your Action Phase on any investigator (0 AP; 2–4P deck only, 2 copies).',
+        story: 'Following the chalk marks you etched along the wet stone walls, your ally navigates the fog effortlessly.',
+      },
+    },
+    help_awaken: {
+      'zh-Hant': {
+        timing: '自己回合行動階段打出（可指定全場任意玩家，不耗 AP；僅 2–4 人局加入，共 1 張）。',
+        story: '清脆的一巴掌與冷泉潑面，硬生生把同伴從麥角低語的恍惚中拉回現實。',
+      },
+      'zh-Hans': {
+        timing: '自己回合行动阶段打出（可指定全场任意玩家，不耗 AP；仅 2–4 人局加入，共 1 张）。',
+        story: '清脆的一巴掌与冷泉泼面，硬生生把同伴从麦角低语的恍惚中拉回现实。',
+      },
+      en: {
+        timing: 'Play during your Action Phase on any investigator (0 AP; 2–4P deck only, 1 copy).',
+        story: 'Cold water and a firm grip drag your companion back from the edge of ergot-induced delirium.',
+      },
+    },
+    help_dispel: {
+      'zh-Hant': {
+        timing: '自己回合行動階段打出（可指定全場任意玩家，不耗 AP；僅 2–4 人局加入，共 1 張）。',
+        story: '你撕碎扭曲視線的幻象紗幕，在同伴心神失守前築起一道清醒防線。',
+      },
+      'zh-Hans': {
+        timing: '自己回合行动阶段打出（可指定全场任意玩家，不耗 AP；仅 2–4 人局加入，共 1 张）。',
+        story: '你撕碎扭曲视线的幻象纱幕，在同伴心神失守前筑起一道清醒防线。',
+      },
+      en: {
+        timing: 'Play during your Action Phase on any investigator (0 AP; 2–4P deck only, 1 copy).',
+        story: 'You pierce the veil of creeping hallucinations, shielding an ally’s mind before madness takes root.',
+      },
+    },
+
+    // --- 弱點卡 (6) ---
+    weak_burn: {
+      'zh-Hant': {
+        timing: '抽到時強制立即亮出並結算（不佔手牌上限與出牌額度，不可棄置規避；牌庫共 2 張）。',
+        story: '彷彿吞下燃燒的炭火，四肢與血管湧起劇烈灼痛——歷史上稱之為「聖安東尼之火」。',
+      },
+      'zh-Hans': {
+        timing: '抽到时强制立即亮出并结算（不占手牌上限与出牌额度，不可弃置规避；牌库共 2 张）。',
+        story: '仿佛吞下燃烧的炭火，四肢与血管涌起剧烈灼痛——历史上称之为「圣安东尼之火」。',
+      },
+      en: {
+        timing: 'Forced reveal & resolve immediately when drawn (ignores hand limit & play quota; 2 copies in deck).',
+        story: 'Liquid fire surges through your limbs as though you swallowed live coals—the dreaded St. Anthony’s Fire.',
+      },
+    },
+    weak_vision: {
+      'zh-Hant': {
+        timing: '抽到時強制立即亮出並結算（不佔手牌上限與出牌額度，不可棄置規避；牌庫共 1 張）。',
+        story: '眼前的街道與字跡開始如融蠟般扭曲滑落，讓你難以辨清線索與陷阱的界線。',
+      },
+      'zh-Hans': {
+        timing: '抽到时强制立即亮出并结算（不占手牌上限与出牌额度，不可弃置规避；牌库共 1 张）。',
+        story: '眼前的街道与字迹开始如融蜡般扭曲滑落，让你难以辨清线索与陷阱的界线。',
+      },
+      en: {
+        timing: 'Forced reveal & resolve immediately when drawn (ignores hand limit & play quota; 1 copy in deck).',
+        story: 'Cobblestones and ink melt like wax before your eyes, blurring every clue into treacherous mirages.',
+      },
+    },
+    weak_lockdown: {
+      'zh-Hant': {
+        timing: '抽到時強制立即亮出並結算（不佔手牌上限與出牌額度，不可棄置規避；牌庫共 2 張）。',
+        story: '憲兵與巡邏隊封鎖了通往村郊的石橋與小徑，任何靠近祭壇的行動都變得寸步難行。',
+      },
+      'zh-Hans': {
+        timing: '抽到时强制立即亮出并结算（不占手牌上限与出牌额度，不可弃置规避；牌库共 2 张）。',
+        story: '宪兵与巡逻队封锁了通往村郊的石桥与小径，任何靠近祭坛的行动都变得寸步难行。',
+      },
+      en: {
+        timing: 'Forced reveal & resolve immediately when drawn (ignores hand limit & play quota; 2 copies in deck).',
+        story: 'Gendarmes barricade the bridges and lanes leading out of town, choking every route toward the altar.',
+      },
+    },
+    weak_hysteria: {
+      'zh-Hant': {
+        timing: '抽到時強制立即亮出並結算（不佔手牌上限與出牌額度，不可棄置規避；牌庫共 1 張）。',
+        story: '驚恐的尖叫在廣場此起彼落，失控的人群撲向隊伍中看來最鎮定的那個人。',
+      },
+      'zh-Hans': {
+        timing: '抽到时强制立即亮出并结算（不占手牌上限与出牌额度，不可弃置规避；牌库共 1 张）。',
+        story: '惊恐的尖叫在广场此起彼落，失控的人群扑向队伍中看来最镇定的那个人。',
+      },
+      en: {
+        timing: 'Forced reveal & resolve immediately when drawn (ignores hand limit & play quota; 1 copy in deck).',
+        story: 'Panic erupts across the square as a frenzied mob lashes out at the strongest figure standing.',
+      },
+    },
+    weak_ergot: {
+      'zh-Hant': {
+        timing: '抽到時強制立即亮出並結算（不佔手牌上限與出牌額度，不可棄置規避；牌庫共 2 張）。',
+        story: '空氣中瀰漫著黑麥霉菌的甜膩腥氣，所有人的腦海同時閃現揮之不去的惡夢殘影。',
+      },
+      'zh-Hans': {
+        timing: '抽到时强制立即亮出并结算（不占手牌上限与出牌额度，不可弃置规避；牌库共 2 张）。',
+        story: '空气中弥漫着黑麦霉菌的甜腻腥气，所有人的脑海同时闪现挥之不去的恶梦残影。',
+      },
+      en: {
+        timing: 'Forced reveal & resolve immediately when drawn (ignores hand limit & play quota; 2 copies in deck).',
+        story: 'The sickly perfume of ergot fungus hangs thick in the mist, forcing every mind to relive waking nightmares.',
+      },
+    },
+    weak_abyss: {
+      'zh-Hant': {
+        timing: '抽到時強制立即亮出並結算（不佔手牌上限與出牌額度，不可棄置規避；牌庫共 2 張）。',
+        story: '一陣不屬於人間的低沉共鳴自地底湧上，胸懷秘密的調查員瞬間感到四肢沉重如鉛。',
+      },
+      'zh-Hans': {
+        timing: '抽到时强制立即亮出并结算（不占手牌上限与出牌额度，不可弃置规避；牌库共 2 张）。',
+        story: '一阵不属于人间的低沉共鸣自地底涌上，胸怀秘密的调查员瞬间感到四肢沉重如铅。',
+      },
+      en: {
+        timing: 'Forced reveal & resolve immediately when drawn (ignores hand limit & play quota; 2 copies in deck).',
+        story: 'An unearthly resonance rises from beneath the cobblestones, weighing down every bearer of a secret.',
+      },
+    },
+    cardBack: {
+      'zh-Hant': {
+        timing: '共同牌庫背面與秘密身分辨認卡未翻開時之牌背。',
+        story: '1951 年龐特聖埃斯普里河谷小鎮的提燈與麥穗紋章，象徵隱藏在迷霧背後的未知命運。',
+      },
+      'zh-Hans': {
+        timing: '共同牌库背面与秘密身份辨认卡未翻开时之牌背。',
+        story: '1951 年庞特圣埃斯普里河谷小镇的提灯与麦穗纹章，象征隐藏在迷雾背后的未知命运。',
+      },
+      en: {
+        timing: 'Shared deck back and concealed cover for Secret Identity Cards.',
+        story: 'The Gothic lantern and blighted wheat crest of Pont-Saint-Esprit, 1951—veiling the fate waiting beneath.',
+      },
+    },
+  };
+
+  // 根據圖片路徑自動反查對應卡牌／地點／身分／階段／結局的當前語系四段式結構化翻譯（供 Lightbox 方案一與卡圖詳情顯示）
   function describeCardByImage(src, playerCount = 3) {
     if (!src) return null;
     const norm = (p) => String(p || '').split('/').pop();
     const targetFile = norm(src);
     const d = getDomain();
+    const L = DETAIL_LABELS[currentLocale] || DETAIL_LABELS['zh-Hant'];
+    const getLore = (key) => (CARD_DETAIL_LORE[key] && (CARD_DETAIL_LORE[key][currentLocale] || CARD_DETAIL_LORE[key]['zh-Hant'])) || null;
 
     if (typeof LOCATION_DEFS !== 'undefined') {
       for (const id of Object.keys(LOCATION_DEFS)) {
         if (norm(LOCATION_DEFS[id].image) === targetFile) {
           const info = d.locations[id];
+          const lore = getLore(id);
           return {
             title: `${LOCATION_DEFS[id].number}. ${info.name}`,
             category: t('codex.cat.locations'),
             subtitle: `${info.checkLabel} — ${info.effectDesc}`,
+            ribbon: L.ribbon,
+            langTag: L.langTag,
+            timingLabel: L.locTiming,
+            timing: lore ? lore.timing : info.checkLabel,
+            storyLabel: L.locStory,
+            story: lore ? lore.story : '',
+            effectLabel: L.locEffect,
+            effect: `${info.checkLabel}. ${info.effectDesc}`,
           };
         }
       }
@@ -2310,10 +2972,19 @@ const I18N = (() => {
       for (const id of Object.keys(ROLE_DEFS)) {
         if (norm(ROLE_DEFS[id].image) === targetFile) {
           const info = d.roles[id];
+          const lore = getLore(id);
           return {
             title: info.name,
             category: t('codex.cat.roles'),
             subtitle: info.goalSummary,
+            ribbon: L.ribbon,
+            langTag: L.langTag,
+            timingLabel: L.roleTiming,
+            timing: lore ? lore.timing : '',
+            storyLabel: L.roleStory,
+            story: lore ? lore.story : '',
+            effectLabel: L.roleEffect,
+            effect: info.goalSummary,
           };
         }
       }
@@ -2322,10 +2993,20 @@ const I18N = (() => {
       for (const s of Object.keys(STAGE_DEFS)) {
         if (norm(STAGE_DEFS[s].image) === targetFile) {
           const info = d.stages[s];
+          const lore = getLore(`stage_${s}`);
+          const objText = info.shortObjective(playerCount);
           return {
             title: info.name,
             category: t('codex.badge.stage', { n: s }),
-            subtitle: info.shortObjective(playerCount),
+            subtitle: objText,
+            ribbon: L.ribbon,
+            langTag: L.langTag,
+            timingLabel: L.stageTiming,
+            timing: lore ? lore.timing : '',
+            storyLabel: L.stageStory,
+            story: lore ? lore.story : '',
+            effectLabel: L.stageEffect,
+            effect: objText,
           };
         }
       }
@@ -2334,10 +3015,20 @@ const I18N = (() => {
       for (const e of Object.keys(ENDING_DEFS)) {
         if (norm(ENDING_DEFS[e].image) === targetFile) {
           const info = d.endings[e];
+          const lore = getLore(`ending_${e}`);
+          const resText = `${info.codexDesc} — ${info.defaultReason}`;
           return {
             title: info.name,
             category: t('codex.badge.ending', { n: e }),
             subtitle: info.codexDesc,
+            ribbon: L.ribbon,
+            langTag: L.langTag,
+            timingLabel: L.endingTiming,
+            timing: lore ? lore.timing : '',
+            storyLabel: L.endingStory,
+            story: lore ? lore.story : '',
+            effectLabel: L.endingEffect,
+            effect: resText,
           };
         }
       }
@@ -2346,17 +3037,40 @@ const I18N = (() => {
       for (const id of Object.keys(CARD_DEFS)) {
         if (norm(CARD_DEFS[id].image) === targetFile) {
           const info = d.cards[id];
+          const lore = getLore(id);
+          const isWeak = CARD_DEFS[id].type === 'weakness';
           return {
             title: info.name,
             category: info.categoryLabel,
             subtitle: info.summary,
+            ribbon: L.ribbon,
+            langTag: L.langTag,
+            timingLabel: isWeak ? L.weakTiming : L.cardTiming,
+            timing: lore ? lore.timing : '',
+            storyLabel: isWeak ? L.weakStory : L.cardStory,
+            story: lore ? lore.story : '',
+            effectLabel: isWeak ? L.weakEffect : L.cardEffect,
+            effect: info.summary,
           };
         }
       }
     }
     if (typeof CARD_IMAGES !== 'undefined' && norm(CARD_IMAGES.cardBack) === targetFile) {
       const info = d.cards.cardBack;
-      return { title: info.name, category: info.categoryLabel, subtitle: info.summary };
+      const lore = getLore('cardBack');
+      return {
+        title: info.name,
+        category: info.categoryLabel,
+        subtitle: info.summary,
+        ribbon: L.ribbon,
+        langTag: L.langTag,
+        timingLabel: L.cardTiming,
+        timing: lore ? lore.timing : '',
+        storyLabel: L.cardStory,
+        story: lore ? lore.story : '',
+        effectLabel: L.cardEffect,
+        effect: info.summary,
+      };
     }
     return null;
   }

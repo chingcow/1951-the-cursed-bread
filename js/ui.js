@@ -395,6 +395,7 @@ const GameUI = (() => {
     } else {
       uiState.lightbox = { src, title, subtitle: '', gallery: null, index: 0 };
     }
+    if (lightboxRoot) lightboxRoot.style.pointerEvents = '';
     SoundFX.setDucking('lightbox', true);
     renderLightbox();
   }
@@ -417,8 +418,11 @@ const GameUI = (() => {
 
   function closeLightbox() {
     uiState.lightbox = null;
+    if (lightboxRoot) {
+      lightboxRoot.innerHTML = '';
+      lightboxRoot.style.pointerEvents = 'none';
+    }
     SoundFX.setDucking('lightbox', false);
-    renderLightbox();
   }
 
   document.addEventListener('keydown', (e) => {
@@ -5083,60 +5087,151 @@ const GameUI = (() => {
 
   function renderLightbox() {
     if (!uiState.lightbox) {
-      lightboxRoot.innerHTML = '';
+      if (lightboxRoot) {
+        lightboxRoot.innerHTML = '';
+        lightboxRoot.style.pointerEvents = 'none';
+      }
       return;
     }
+    if (lightboxRoot) lightboxRoot.style.pointerEvents = '';
+
     const { src, title, subtitle, gallery, index } = uiState.lightbox;
     const state = GameEngine.getState();
     const playerCount = state ? state.players.length : setupState.playerCount;
-    // 依當前語系自動補齊對應卡牌的繁／簡／英名稱、分類與純文字效果，確保非繁中玩家可無障礙閱讀 39 張原卡
-    const localizedMeta = typeof I18N !== 'undefined' ? I18N.describeCardByImage(src, playerCount) : null;
-    const displayTitle = localizedMeta ? localizedMeta.title : title;
-    const displayCategory = localizedMeta ? localizedMeta.category : '';
-    const displaySubtitle = localizedMeta && localizedMeta.subtitle ? localizedMeta.subtitle : subtitle;
-    const hasNav = Array.isArray(gallery) && gallery.length > 1;
-    lightboxRoot.innerHTML = `
-      <div class="lightbox-backdrop" id="lightbox-backdrop" role="dialog" aria-modal="true" aria-label="${esc(displayTitle)}">
-        <button type="button" class="lightbox-close-corner" id="btn-close-lightbox-top" aria-label="${esc(t('lb.close'))}">✕</button>
+    const locale = typeof I18N !== 'undefined' ? I18N.getLocale() : 'zh-Hant';
+    const showParchment = locale === 'en' || locale === 'zh-Hans';
 
-        <div class="lightbox-stage">
-          ${
-            hasNav
-              ? `<button type="button" class="lightbox-nav-btn prev" id="btn-lb-prev" aria-label="${esc(t('lb.prev'))}" title="${esc(t('lb.prev'))}">‹</button>`
-              : ''
-          }
-          <div class="card-frame lightbox-card">
-            ${cardImgHtml(src, displayTitle)}
-          </div>
-          ${
-            hasNav
-              ? `<button type="button" class="lightbox-nav-btn next" id="btn-lb-next" aria-label="${esc(t('lb.next'))}" title="${esc(t('lb.next'))}">›</button>`
-              : ''
-          }
+    // 依當前語系反查四段式結構化翻譯（標題、出現／觸發時機、背景故事、任務目標／卡牌效果）
+    const meta = typeof I18N !== 'undefined' ? I18N.describeCardByImage(src, playerCount) : null;
+    const displayTitle = meta ? meta.title : title;
+    const displayCategory = meta ? meta.category : '';
+    const displayEffect = meta && meta.effect ? meta.effect : subtitle;
+    const displayTiming = meta && meta.timing ? meta.timing : '';
+    const displayStory = meta && meta.story ? meta.story : '';
+    const resolvedSrc = typeof I18N !== 'undefined' ? I18N.resolveCardImage(src) : src;
+    const hasNav = Array.isArray(gallery) && gallery.length > 1;
+
+    const langSwitcherHtml = typeof I18N !== 'undefined' ? I18N.renderSwitcherHtml('lightbox') : '';
+
+    const parchmentSectionHtml = showParchment
+      ? `
+        <div class="lb-trans-divider" aria-hidden="true">
+          <span class="lb-trans-rule"></span>
+          <span class="lb-trans-ribbon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"/>
+              <path d="M3 12h18M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18"/>
+            </svg>
+            <span>${esc(meta ? meta.ribbon : locale === 'en' ? 'ENGLISH TRANSLATION' : '简体中文翻译')}</span>
+          </span>
+          <span class="lb-trans-rule"></span>
         </div>
 
-        <div class="lightbox-caption">
-          <div class="lightbox-caption-text">
-            ${displayCategory ? `<span class="lightbox-cat-pill">${esc(displayCategory)}</span>` : ''}
-            <span class="lightbox-title">${esc(displayTitle)}</span>
-            ${hasNav ? `<span class="lightbox-counter">${index + 1} / ${gallery.length}</span>` : ''}
+        <section class="lb-parchment-panel" aria-label="${esc(displayTitle)}">
+          <div class="lb-parchment-meta">
+            <div class="lb-parchment-meta-left">
+              ${displayCategory ? `<span class="lb-parchment-cat">${esc(displayCategory)}</span>` : ''}
+              ${hasNav ? `<span class="lb-parchment-counter">${index + 1} / ${gallery.length}</span>` : ''}
+            </div>
+            <span class="lb-parchment-lang">[${esc(meta ? meta.langTag : locale === 'en' ? 'EN' : '简')}]</span>
           </div>
-          ${displaySubtitle ? `<div class="lightbox-subtitle">${esc(displaySubtitle)}</div>` : ''}
-          <button type="button" class="btn-gold btn-sm" id="btn-close-lightbox">${esc(t('lb.close'))}</button>
+
+          <h3 class="lb-parchment-title">${esc(displayTitle)}</h3>
+
+          ${
+            displayTiming
+              ? `<p class="lb-parchment-field">
+                  <strong class="lb-field-label">${esc(meta ? meta.timingLabel : locale === 'en' ? '[TIMING]' : '【出现时间】')}</strong>
+                  <span>${esc(displayTiming)}</span>
+                </p>`
+              : ''
+          }
+
+          ${
+            displayStory
+              ? `<p class="lb-parchment-field is-story">
+                  <strong class="lb-field-label">${esc(meta ? meta.storyLabel : locale === 'en' ? '[STORY]' : '【背景故事】')}</strong>
+                  <span class="${locale === 'en' ? 'is-italic' : ''}">${esc(displayStory)}</span>
+                </p>`
+              : ''
+          }
+
+          ${
+            displayEffect
+              ? `<div class="lb-parchment-objective">
+                  <strong class="lb-field-label">${esc(meta ? meta.effectLabel : locale === 'en' ? '[EFFECT]' : '【卡牌效果】')}</strong>
+                  <span>${esc(displayEffect)}</span>
+                </div>`
+              : ''
+          }
+        </section>
+      `
+      : `
+        <div class="lightbox-tc-bar">
+          ${displayCategory ? `<span class="lightbox-cat-pill">${esc(displayCategory)}</span>` : ''}
+          <span class="lightbox-title">${esc(displayTitle)}</span>
+          ${hasNav ? `<span class="lightbox-counter">${index + 1} / ${gallery.length}</span>` : ''}
+        </div>
+      `;
+
+    lightboxRoot.innerHTML = `
+      <div class="lightbox-backdrop" id="lightbox-backdrop" role="presentation">
+        <div
+          class="lightbox-dialog ${showParchment ? 'is-translated' : 'is-compact-tc'}"
+          role="dialog"
+          aria-modal="true"
+          aria-label="${esc(displayTitle)}"
+        >
+          <div class="lightbox-dialog-bar">
+            ${langSwitcherHtml}
+            <button type="button" class="lightbox-close-corner" id="btn-close-lightbox-top" aria-label="${esc(t('lb.close'))}" title="${esc(t('lb.close'))}">✕</button>
+          </div>
+
+          <div class="lightbox-stage">
+            ${
+              hasNav
+                ? `<button type="button" class="lightbox-nav-btn prev" id="btn-lb-prev" aria-label="${esc(t('lb.prev'))}" title="${esc(t('lb.prev'))}">‹</button>`
+                : ''
+            }
+            <div class="lightbox-art-wrap">
+              <img
+                class="lightbox-art-img"
+                src="${esc(resolvedSrc)}"
+                data-orig-src="${esc(src)}"
+                alt="${esc(displayTitle)}"
+                decoding="async"
+                draggable="false"
+                onerror="window.__onCardImgError && window.__onCardImgError(this)"
+              />
+            </div>
+            ${
+              hasNav
+                ? `<button type="button" class="lightbox-nav-btn next" id="btn-lb-next" aria-label="${esc(t('lb.next'))}" title="${esc(t('lb.next'))}">›</button>`
+                : ''
+            }
+          </div>
+
+          ${parchmentSectionHtml}
         </div>
       </div>
     `;
 
+    bindLangSwitchers(lightboxRoot);
+
     const backdrop = document.getElementById('lightbox-backdrop');
     backdrop.addEventListener('click', (e) => {
-      if (
-        e.target.id === 'lightbox-backdrop' ||
-        e.target.id === 'btn-close-lightbox' ||
-        e.target.id === 'btn-close-lightbox-top'
-      ) {
+      if (e.target.id === 'lightbox-backdrop') {
         closeLightbox();
       }
     });
+
+    const closeBtn = document.getElementById('btn-close-lightbox-top');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeLightbox();
+      });
+    }
 
     const prevBtn = document.getElementById('btn-lb-prev');
     const nextBtn = document.getElementById('btn-lb-next');
