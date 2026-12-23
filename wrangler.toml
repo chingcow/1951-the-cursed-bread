@@ -4,9 +4,10 @@ compatibility_date = "2026-01-01"
 
 [durable_objects]
 bindings = [
-  { name = "GAME_ROOMS", class_name = "GameRoomDO" }
+  { name = "GAME_ROOMS", class_name = "GameRoomDO" },
+  { name = "PUBLIC_LOBBY", class_name = "LobbyRegistryDO" }
 ]
 
 [[migrations]]
 tag = "v1"
-new_sqlite_classes = ["GameRoomDO"]
+new_sqlite_classes = ["GameRoomDO", "LobbyRegistryDO"]

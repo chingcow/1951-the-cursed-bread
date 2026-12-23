@@ -3,7 +3,8 @@
  * 智能 AI 調查員決策引擎（支援真人／AI 混合對戰）
  */
 
-const GameAI = (() => {
+function createGameAIInstance(engineRef) {
+  const GameEngine = engineRef;
   let timerId = null;
   let fastForwardPlayerId = null;
   let skippedSupportRollRef = null;
@@ -565,7 +566,9 @@ const GameAI = (() => {
     }
   }
 
-  GameEngine.subscribe(scheduleIfNeeded);
+  if (GameEngine && typeof GameEngine.subscribe === 'function') {
+    GameEngine.subscribe(scheduleIfNeeded);
+  }
 
   return {
     stop,
@@ -576,4 +579,10 @@ const GameAI = (() => {
     hasHumanSupportForActiveRoll,
     skipHumanSupportAndContinue,
   };
-})();
+}
+
+const GameAI = typeof GameEngine !== 'undefined' ? createGameAIInstance(GameEngine) : null;
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { createGameAIInstance, GameAI };
+}

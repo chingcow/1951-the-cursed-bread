@@ -44,13 +44,41 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type',
+    });
+    res.end();
+    return;
+  }
+
   // 健康檢查與房號狀態端點（方便 Electron/Tauri 或監控探測）
   if (urlPath === '/api/health') {
     const body = JSON.stringify({
       ok: true,
       service: '1951-cursed-bread-ws',
+      runtime: 'node-ws-lite',
       ...roomRegistry.getStats(),
       wsPath: '/ws',
+    });
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-store',
+    });
+    res.end(body);
+    return;
+  }
+
+  if (urlPath === '/api/public-rooms') {
+    const parsedUrl = new URL(req.url || '/', 'http://localhost');
+    const prefLang = parsedUrl.searchParams.get('lang') || null;
+    const body = JSON.stringify({
+      ok: true,
+      rooms: roomRegistry.listPublicRooms(prefLang),
+      serverTime: Date.now(),
     });
     res.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8',

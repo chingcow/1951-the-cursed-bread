@@ -3,7 +3,7 @@
  * 遊戲核心規則引擎（Hotseat 單機／本機輪流）
  */
 
-const GameEngine = (() => {
+function createGameEngineInstance() {
   let state = null;
   let uidCounter = 1;
   let listeners = [];
@@ -2161,6 +2161,21 @@ const GameEngine = (() => {
     emitEvent(evt);
   }
 
+  function exportRawState() {
+    if (!state) return null;
+    return {
+      uidCounter,
+      state: JSON.parse(JSON.stringify(state)),
+    };
+  }
+
+  function importRawState(saved) {
+    if (!saved || !saved.state) return false;
+    uidCounter = Math.max(1, Number(saved.uidCounter) || 1);
+    state = JSON.parse(JSON.stringify(saved.state));
+    return true;
+  }
+
   function remoteWrap(actionType, mapArgs, localFn) {
     return function (...args) {
       if (remoteMode && remoteBridge && typeof remoteBridge.sendAction === 'function') {
@@ -2176,6 +2191,8 @@ const GameEngine = (() => {
     subscribe,
     onEvent,
     getState,
+    exportRawState,
+    importRawState,
     setRemoteMode,
     isRemoteMode,
     applyRemoteSnapshot,
@@ -2196,15 +2213,19 @@ const GameEngine = (() => {
     canMoveTo,
     moveActivePlayer: remoteWrap('MOVE_PLAYER', (locationId) => ({ locationId }), moveActivePlayer),
     canSubmitStageClues,
-    submitStageClues: remoteWrap('SUBMIT_CLUES', (contributions) => ({ contributions }), submitStageClues),
+    submitStageClues: remoteWrap(
+      'SHARE_CLUE',
+      (contributions) => ({ mode: 'request', contributions }),
+      submitStageClues
+    ),
     requestStageClueSubmission: remoteWrap(
-      'SUBMIT_CLUES',
-      (contributions) => ({ contributions }),
+      'SHARE_CLUE',
+      (contributions) => ({ mode: 'request', contributions }),
       requestStageClueSubmission
     ),
     respondClueRequest: remoteWrap(
-      'RESPOND_CLUE_REQUEST',
-      (accept, reason) => ({ accept: Boolean(accept), reason: reason || '' }),
+      'SHARE_CLUE',
+      (accept, reason) => ({ mode: 'respond', accept: Boolean(accept), reason: reason || '' }),
       respondClueRequest
     ),
     cancelClueRequest: remoteWrap('CANCEL_CLUE_REQUEST', () => ({}), cancelClueRequest),
@@ -2272,4 +2293,10 @@ const GameEngine = (() => {
     toggleCultistKillOverride,
     computePlayerOutcomes,
   };
-})();
+}
+
+const GameEngine = createGameEngineInstance();
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { createGameEngineInstance, GameEngine };
+}

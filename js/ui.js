@@ -22,6 +22,7 @@ const GameUI = (() => {
   // 本機開局設定與線上 6 碼房間大廳狀態（預設保留本機離線模式作為 fallback）
   let setupState = {
     mode: 'local', // 'local' | 'online'
+    onlineSubTab: 'private', // 'private' | 'public' | 'quick'
     playerCount: 3,
     names: typeof I18N !== 'undefined' ? I18N.getDefaultNames() : ['艾倫', '克萊兒', '馬修', '蘇菲'],
     isAI: [false, true, true, true],
@@ -30,6 +31,7 @@ const GameUI = (() => {
     onlineMaxPlayers: 4,
     joinCodeInput: '',
     wsEndpointInput: typeof NetClient !== 'undefined' ? NetClient.resolveWsUrl() : '',
+    wsSavedNotice: false,
     copiedMsg: '',
   };
 
@@ -735,6 +737,14 @@ const GameUI = (() => {
       setTimeout(() => {
         stopTitleFx();
         renderSetup();
+        if (
+          targetMode === 'online' &&
+          typeof NetClient !== 'undefined' &&
+          NetClient.hasConfiguredEndpoint() &&
+          !NetClient.getRoomCode()
+        ) {
+          NetClient.connectLobby(typeof I18N !== 'undefined' ? I18N.getLocale() : 'zh-Hant').catch(() => {});
+        }
       }, 390);
     };
 
@@ -1101,6 +1111,7 @@ const GameUI = (() => {
     if (modeLocalBtn) {
       modeLocalBtn.addEventListener('click', () => {
         SoundFX.playSoftClick();
+        stopQuickMatchTimer();
         setupState.mode = 'local';
         renderSetup();
       });
@@ -1111,6 +1122,9 @@ const GameUI = (() => {
         SoundFX.playSoftClick();
         setupState.mode = 'online';
         renderSetup();
+        if (typeof NetClient !== 'undefined' && NetClient.hasConfiguredEndpoint() && !NetClient.getRoomCode()) {
+          NetClient.connectLobby(typeof I18N !== 'undefined' ? I18N.getLocale() : 'zh-Hant').catch(() => {});
+        }
       });
     }
 
@@ -1133,6 +1147,7 @@ const GameUI = (() => {
 
     document.getElementById('btn-back-title').addEventListener('click', () => {
       SoundFX.playSoftClick();
+      stopQuickMatchTimer();
       uiState.codexCategory = null;
       closeGameManual();
       const el = document.getElementById('setup-screen');
@@ -1141,6 +1156,7 @@ const GameUI = (() => {
     });
 
     if (setupState.mode === 'local') {
+      stopQuickMatchTimer();
       appEl.querySelectorAll('[data-set-count]').forEach((btn) => {
         btn.addEventListener('click', () => {
           SoundFX.playSoftClick();
@@ -1195,14 +1211,114 @@ const GameUI = (() => {
       }
     } else {
       bindOnlineLobbyEvents();
+      syncQuickMatchTimer();
     }
 
     renderCodexOverlay();
   }
 
+  let quickMatchTickTimer = null;
+
+  function stopQuickMatchTimer() {
+    if (quickMatchTickTimer) {
+      clearInterval(quickMatchTickTimer);
+      quickMatchTickTimer = null;
+    }
+  }
+
+  function syncQuickMatchTimer() {
+    stopQuickMatchTimer();
+    if (currentScreen !== 'setup' || setupState.mode !== 'online' || typeof NetClient === 'undefined') return;
+    const snap = NetClient.getSnapshot();
+    const room = snap && snap.room;
+    if (!room || room.started || !room.quickMatch) return;
+    const humanCount = (room.seats || []).filter((s) => s.isHumanJoined).length;
+    if (humanCount >= room.maxPlayers) return;
+
+    const aiWaitSec = Number(room.aiTakeoverWaitSec) || 30;
+    const startedAt = Number(room.waitStartedAt || room.createdAt) || Date.now();
+    let wasReady = Math.floor((Date.now() - startedAt) / 1000) >= aiWaitSec;
+
+    quickMatchTickTimer = setInterval(() => {
+      if (currentScreen !== 'setup' || setupState.mode !== 'online') {
+        stopQuickMatchTimer();
+        return;
+      }
+      const curSnap = NetClient.getSnapshot();
+      const curRoom = curSnap && curSnap.room;
+      if (!curRoom || curRoom.started || !curRoom.quickMatch) {
+        stopQuickMatchTimer();
+        return;
+      }
+      const curHumans = (curRoom.seats || []).filter((s) => s.isHumanJoined).length;
+      if (curHumans >= curRoom.maxPlayers) {
+        stopQuickMatchTimer();
+        return;
+      }
+      const elapsed = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+      const isReady = elapsed >= aiWaitSec;
+      if (isReady && !wasReady) {
+        wasReady = true;
+        renderSetup();
+        return;
+      }
+      const left = Math.max(0, aiWaitSec - elapsed);
+      const langBadge = t(`net.langBadge.${curRoom.lang || 'zh-Hant'}`);
+      const hostSeat = (curRoom.seats || []).find((s) => s.isHost) || (curRoom.seats || [])[0];
+      const textEl = document.getElementById('quick-wait-text');
+      if (textEl) {
+        textEl.textContent = curSnap.isHost
+          ? isReady
+            ? t('net.quickWaitReady')
+            : t('net.quickWaiting', { lang: langBadge, sec: elapsed, left })
+          : t('net.quickWaitNonHost', { host: hostSeat ? hostSeat.name : 'Host', sec: elapsed });
+      }
+      const barEl = document.getElementById('quick-wait-bar-fill');
+      if (barEl) {
+        barEl.style.width = `${Math.min(100, Math.round((elapsed / aiWaitSec) * 100))}%`;
+      }
+    }, 1000);
+  }
+
+  function buildOnlineWsFooterHtml(snap, status, statusLabel) {
+    const endpointVal =
+      setupState.wsEndpointInput !== ''
+        ? setupState.wsEndpointInput
+        : snap && snap.wsUrl
+        ? snap.wsUrl
+        : '';
+    return `
+      <div class="online-ws-footer ${snap && snap.needsServerUrl ? 'is-attention' : ''}">
+        <div class="online-ws-status">
+          <span class="net-dot status-${status}"></span>
+          <span>${esc(statusLabel)}</span>
+          ${
+            setupState.wsSavedNotice
+              ? `<span class="online-ws-saved-tag">${esc(t('net.wsSavedToast'))}</span>`
+              : ''
+          }
+        </div>
+        <div class="online-ws-endpoint">
+          <label for="inp-ws-url">${esc(t('net.wsLabel'))}</label>
+          <input
+            type="text"
+            id="inp-ws-url"
+            class="online-ws-input"
+            value="${esc(endpointVal)}"
+            placeholder="${esc(t('net.wsPlaceholder'))}"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button type="button" class="btn-gold btn-xxs" id="btn-save-ws-url">${esc(t('net.wsSave'))}</button>
+        </div>
+      </div>
+    `;
+  }
+
   function buildOnlineLobbyHtml() {
     const snap = typeof NetClient !== 'undefined' ? NetClient.getSnapshot() : null;
     const status = snap ? snap.status : 'disconnected';
+    const needsUrl = Boolean(snap && snap.needsServerUrl);
     const statusLabel =
       status === 'connected'
         ? t('net.statusConnected')
@@ -1210,17 +1326,45 @@ const GameUI = (() => {
         ? t('net.statusConnecting')
         : status === 'reconnecting'
         ? t('net.statusReconnecting')
+        : status === 'unconfigured' || needsUrl
+        ? t('net.statusUnconfigured')
         : t('net.statusOffline');
+
     const errHtml =
-      snap && snap.lastError
+      snap && snap.lastError && !(needsUrl && snap.lastError === 'WS_URL_REQUIRED')
         ? `<div class="online-error-banner">⚠️ ${esc(t(`net.err.${snap.lastError}`, {}, snap.lastError))}</div>`
         : '';
 
-    // 狀態 A：已進入 6 碼房間大廳（尚未開局）
+    const unconfiguredBannerHtml = needsUrl
+      ? `
+        <div class="online-unconfigured-card" id="online-unconfigured-notice">
+          <div class="online-unconfigured-head">🕯️ ${esc(t('net.unconfiguredTitle'))}</div>
+          <p class="online-unconfigured-desc">${esc(t('net.unconfiguredDesc'))}</p>
+          <div class="online-unconfigured-actions">
+            <button type="button" class="btn-sm btn-ghost" id="btn-switch-local-fallback">${esc(t('net.switchLocalBtn'))}</button>
+          </div>
+        </div>
+      `
+      : '';
+
+    // 狀態 A：已進入 6 碼房間（私人房／公開房／快速配對等待中）
     if (snap && snap.room && snap.roomCode) {
       const room = snap.room;
       const isHost = snap.isHost;
       const hostSeat = room.seats.find((s) => s.isHost) || room.seats[0];
+      const humanCount = room.seats.filter((s) => s.isHumanJoined).length;
+      const isRoomFull = humanCount >= room.maxPlayers;
+      const roomLangBadge = t(`net.langBadge.${room.lang || 'zh-Hant'}`);
+      const roomTypeLabel = room.quickMatch
+        ? t('net.roomTypeQuick')
+        : room.isPublic
+        ? t('net.roomTypePublic')
+        : t('net.roomTypePrivate');
+      const aiWaitSec = Number(room.aiTakeoverWaitSec) || 30;
+      const elapsedSec = Math.max(0, Math.floor((Date.now() - (room.waitStartedAt || room.createdAt || Date.now())) / 1000));
+      const leftSec = Math.max(0, aiWaitSec - elapsedSec);
+      const aiFillUnlocked = !room.quickMatch || isRoomFull || elapsedSec >= aiWaitSec;
+
       const seatsHtml = room.seats
         .map((s) => {
           const isMe = s.seatId === snap.seatId;
@@ -1250,23 +1394,52 @@ const GameUI = (() => {
         })
         .join('');
 
+      const quickWaitPanelHtml =
+        room.quickMatch && !isRoomFull
+          ? `
+            <div class="quick-wait-banner ${elapsedSec >= aiWaitSec ? 'is-ready' : ''}">
+              <div class="quick-wait-text" id="quick-wait-text">
+                ${esc(
+                  isHost
+                    ? elapsedSec >= aiWaitSec
+                      ? t('net.quickWaitReady')
+                      : t('net.quickWaiting', { lang: roomLangBadge, sec: elapsedSec, left: leftSec })
+                    : t('net.quickWaitNonHost', { host: hostSeat ? hostSeat.name : 'Host', sec: elapsedSec })
+                )}
+              </div>
+              <div class="quick-wait-bar" aria-hidden="true">
+                <div class="quick-wait-bar-fill" id="quick-wait-bar-fill" style="width:${Math.min(100, Math.round((elapsedSec / aiWaitSec) * 100))}%;"></div>
+              </div>
+            </div>
+          `
+          : '';
+
+      const startBtnLabel =
+        room.quickMatch && !isRoomFull ? t('net.startAiFillBtn') : t('net.startMatchBtn');
+
       return `
         <div class="online-lobby-box">
           ${errHtml}
           <div class="room-code-plaque">
             <div class="room-code-left">
-              <span class="room-code-lbl">${esc(t('net.roomCodeLabel'))}</span>
+              <div class="room-plaque-tags">
+                <span class="room-type-chip ${room.quickMatch ? 'is-quick' : room.isPublic ? 'is-public' : 'is-private'}">${esc(roomTypeLabel)}</span>
+                <span class="room-lang-chip">${esc(roomLangBadge)}</span>
+                <span class="room-occ-chip">${humanCount}/${room.maxPlayers}</span>
+              </div>
               <strong class="room-code-value" id="online-room-code-val">${esc(room.roomCode)}</strong>
             </div>
             <div class="room-code-actions">
               <button type="button" class="btn-sm btn-gold" id="btn-copy-room-code">${esc(setupState.copiedMsg === 'code' ? t('net.copied') : t('net.copyCode'))}</button>
               <button type="button" class="btn-sm btn-ghost" id="btn-copy-room-link">${esc(setupState.copiedMsg === 'link' ? t('net.copied') : t('net.copyLink'))}</button>
-              <button type="button" class="btn-sm btn-crimson" id="btn-leave-online-room">${esc(t('net.leaveRoom'))}</button>
+              <button type="button" class="btn-sm btn-crimson" id="btn-leave-online-room">${esc(room.quickMatch ? t('net.cancelMatchBtn') : t('net.leaveRoom'))}</button>
             </div>
           </div>
 
+          ${quickWaitPanelHtml}
+
           ${
-            isHost
+            isHost && !room.quickMatch
               ? `<div class="setup-group-block">
                   <div class="setup-v2-label">${esc(t('setup.stepCount'))}</div>
                   <div class="count-picker-v2 count-3">
@@ -1287,47 +1460,43 @@ const GameUI = (() => {
           <div class="online-seats-list">${seatsHtml}</div>
 
           ${
-            isHost
+            isHost && aiFillUnlocked
               ? `<button type="button" class="btn-lantern-cta" id="btn-online-start-match">
                   <span class="cta-lantern" aria-hidden="true">${MINI_LANTERN_SVG}</span>
-                  <span class="cta-text">${esc(t('net.startMatchBtn'))}</span>
+                  <span class="cta-text">${esc(startBtnLabel)}</span>
                   <span class="cta-lantern" aria-hidden="true">${MINI_LANTERN_SVG}</span>
                 </button>`
-              : `<div class="setup-summary-plaque online-wait-box">
+              : !isHost
+              ? `<div class="setup-summary-plaque online-wait-box">
                   ⏳ ${esc(t('net.waitHostHint', { host: hostSeat ? hostSeat.name : 'Host' }))}
                 </div>`
+              : ''
           }
         </div>
       `;
     }
 
-    // 狀態 B：建立或加入 6 碼房間
+    // 狀態 B：尚未入房 — 三種連線模式子分頁（私人開房 / 公開房間 / 快速配對）
     const saved = snap ? snap.savedSession : null;
-    return `
-      <div class="online-lobby-box">
-        ${errHtml}
+    const publicRooms = snap && Array.isArray(snap.publicRooms) ? snap.publicRooms : [];
+    const activeSub = setupState.onlineSubTab || 'private';
+    const currentLang = typeof I18N !== 'undefined' ? I18N.getLocale() : 'zh-Hant';
+    const currentLangBadge = t(`net.langBadge.${currentLang}`);
+    const actionDisabledAttr = status === 'connecting' || needsUrl ? 'disabled' : '';
 
-        ${
-          saved
-            ? `<div class="online-reconnect-banner">
-                <span>🔄 ${esc(t('net.reconnectBanner', { code: saved.roomCode, seat: saved.seatId }))}</span>
-                <div class="online-reconnect-btns">
-                  <button type="button" class="btn-sm btn-gold" id="btn-online-reconnect">${esc(t('net.reconnectBtn'))}</button>
-                  <button type="button" class="btn-sm btn-ghost" id="btn-online-clear-sess">${esc(t('net.dismissSession'))}</button>
-                </div>
-              </div>`
-            : ''
-        }
-
+    let subBodyHtml = '';
+    if (activeSub === 'private') {
+      subBodyHtml = `
         <div class="online-form-card">
           <div class="setup-v2-label">${esc(t('net.yourName'))}</div>
           <input
             type="text"
-            class="seat-name-v2 online-input"
+            class="online-input"
             id="inp-online-name"
             maxlength="20"
             value="${esc(setupState.onlineName)}"
             placeholder="${esc(t('net.yourName'))}"
+            autocomplete="off"
           />
 
           <div class="online-create-row">
@@ -1342,18 +1511,18 @@ const GameUI = (() => {
                 )
                 .join('')}
             </div>
-            <button type="button" class="btn-gold online-create-btn" id="btn-create-room" ${status === 'connecting' ? 'disabled' : ''}>
-              ✦ ${esc(t('net.createBtn'))}
+            <button type="button" class="btn-gold online-create-btn" id="btn-create-room" ${actionDisabledAttr}>
+              🔒 ${esc(t('net.createPrivateBtn'))}
             </button>
           </div>
         </div>
 
         <div class="online-form-card">
-          <div class="setup-v2-label">${esc(t('net.joinBtn'))}</div>
+          <div class="setup-v2-label">${esc(t('net.joinCodeLabel'))}</div>
           <div class="online-join-row">
             <input
               type="text"
-              class="seat-name-v2 online-code-input"
+              class="online-code-input"
               id="inp-join-code"
               maxlength="6"
               value="${esc(setupState.joinCodeInput)}"
@@ -1361,29 +1530,167 @@ const GameUI = (() => {
               autocomplete="off"
               spellcheck="false"
             />
-            <button type="button" class="btn-gold" id="btn-join-room" ${status === 'connecting' ? 'disabled' : ''}>
+            <button type="button" class="btn-gold" id="btn-join-room" ${actionDisabledAttr}>
               ${esc(t('net.joinBtn'))}
             </button>
           </div>
         </div>
+      `;
+    } else if (activeSub === 'public') {
+      const listHtml =
+        snap && snap.publicRoomsLoading
+          ? `<div class="public-rooms-empty">${esc(t('net.publicLoading'))}</div>`
+          : publicRooms.length === 0
+          ? `<div class="public-rooms-empty">${esc(t('net.publicEmpty'))}</div>`
+          : publicRooms
+              .map((r) => {
+                const lBadge = t(`net.langBadge.${r.lang || 'zh-Hant'}`);
+                return `
+                  <div class="public-room-row">
+                    <div class="public-room-main">
+                      <span class="public-room-code">${esc(r.roomCode)}</span>
+                      <span class="room-lang-chip">${esc(lBadge)}</span>
+                      <span class="public-room-host">${esc(t('net.publicHostBy', { host: r.hostName }))}</span>
+                    </div>
+                    <div class="public-room-right">
+                      <span class="public-room-occ">${r.humanCount}/${r.maxPlayers}</span>
+                      <button
+                        type="button"
+                        class="btn-sm btn-gold"
+                        data-join-public-code="${esc(r.roomCode)}"
+                        ${actionDisabledAttr}
+                      >${esc(t('net.publicJoinBtn'))}</button>
+                    </div>
+                  </div>
+                `;
+              })
+              .join('');
 
-        <div class="online-ws-footer">
-          <div class="online-ws-status">
-            <span class="net-dot status-${status}"></span>
-            <span>${esc(statusLabel)}</span>
+      subBodyHtml = `
+        <div class="online-form-card public-lobby-card">
+          <div class="public-lobby-head">
+            <span class="setup-v2-label">${esc(t('net.publicTitle'))}</span>
+            <div class="public-lobby-head-btns">
+              <button type="button" class="btn-ghost btn-xxs" id="btn-refresh-public-rooms" ${actionDisabledAttr}>↻ ${esc(t('net.publicRefresh'))}</button>
+              <button type="button" class="btn-gold btn-xxs" id="btn-create-public-room" ${actionDisabledAttr}>+ ${esc(t('net.createPublicBtn'))}</button>
+            </div>
           </div>
-          <div class="online-ws-endpoint">
-            <label for="inp-ws-url">${esc(t('net.wsLabel'))}</label>
-            <input type="text" id="inp-ws-url" class="online-ws-input" value="${esc(setupState.wsEndpointInput || (snap ? snap.wsUrl : ''))}" placeholder="wss://..." />
-            <button type="button" class="btn-ghost btn-xxs" id="btn-save-ws-url">${esc(t('net.wsSave'))}</button>
-          </div>
+          <div class="public-rooms-list" id="public-rooms-list">${listHtml}</div>
         </div>
+      `;
+    } else {
+      // 快速配對（Quick Match）
+      subBodyHtml = `
+        <div class="online-form-card quick-match-card">
+          <div class="setup-v2-label">${esc(t('net.yourName'))}</div>
+          <input
+            type="text"
+            class="online-input"
+            id="inp-online-name"
+            maxlength="20"
+            value="${esc(setupState.onlineName)}"
+            placeholder="${esc(t('net.yourName'))}"
+            autocomplete="off"
+          />
+
+          <div class="setup-v2-label">${esc(t('setup.stepCount'))}</div>
+          <div class="count-picker-v2 count-3">
+            ${[2, 3, 4]
+              .map(
+                (num) => `
+              <button type="button" class="count-btn-v2 ${setupState.onlineMaxPlayers === num ? 'active' : ''}" data-online-create-count="${num}">
+                ${esc(t('setup.countUnit', { n: num }))}
+              </button>
+            `
+              )
+              .join('')}
+          </div>
+
+          <p class="quick-match-desc">
+            <span class="room-lang-chip">${esc(currentLangBadge)}</span>
+            <span>${esc(t('net.quickDesc', { lang: currentLangBadge }))}</span>
+          </p>
+
+          <button type="button" class="btn-lantern-cta quick-match-cta" id="btn-quick-match" ${actionDisabledAttr}>
+            <span class="cta-lantern" aria-hidden="true">${MINI_LANTERN_SVG}</span>
+            <span class="cta-text">⚡ ${esc(t('net.quickBtn'))}</span>
+            <span class="cta-lantern" aria-hidden="true">${MINI_LANTERN_SVG}</span>
+          </button>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="online-lobby-box">
+        ${unconfiguredBannerHtml}
+        ${errHtml}
+
+        ${
+          saved && !needsUrl
+            ? `<div class="online-reconnect-banner">
+                <span>🔄 ${esc(t('net.reconnectBanner', { code: saved.roomCode, seat: saved.seatId }))}</span>
+                <div class="online-reconnect-btns">
+                  <button type="button" class="btn-sm btn-gold" id="btn-online-reconnect">${esc(t('net.reconnectBtn'))}</button>
+                  <button type="button" class="btn-sm btn-ghost" id="btn-online-clear-sess">${esc(t('net.dismissSession'))}</button>
+                </div>
+              </div>`
+            : ''
+        }
+
+        <div class="online-subtabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected="${activeSub === 'private' ? 'true' : 'false'}"
+            class="online-subtab ${activeSub === 'private' ? 'is-active' : ''}"
+            data-online-sub="private"
+          >🔒 ${esc(t('net.subPrivate'))}</button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected="${activeSub === 'public' ? 'true' : 'false'}"
+            class="online-subtab ${activeSub === 'public' ? 'is-active' : ''}"
+            data-online-sub="public"
+          >🌐 ${esc(t('net.subPublic'))} <span class="online-sub-count" id="online-public-tab-count">${publicRooms.length}</span></button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected="${activeSub === 'quick' ? 'true' : 'false'}"
+            class="online-subtab ${activeSub === 'quick' ? 'is-active' : ''}"
+            data-online-sub="quick"
+          >⚡ ${esc(t('net.subQuick'))}</button>
+        </div>
+
+        ${subBodyHtml}
+
+        ${buildOnlineWsFooterHtml(snap, status, statusLabel)}
       </div>
     `;
   }
 
   function bindOnlineLobbyEvents() {
     if (typeof NetClient === 'undefined') return;
+
+    const switchLocalBtn = document.getElementById('btn-switch-local-fallback');
+    if (switchLocalBtn) {
+      switchLocalBtn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        stopQuickMatchTimer();
+        setupState.mode = 'local';
+        renderSetup();
+      });
+    }
+
+    appEl.querySelectorAll('[data-online-sub]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        setupState.onlineSubTab = btn.dataset.onlineSub;
+        renderSetup();
+        if (setupState.onlineSubTab === 'public' && NetClient.hasConfiguredEndpoint()) {
+          NetClient.refreshPublicRooms(typeof I18N !== 'undefined' ? I18N.getLocale() : 'zh-Hant').catch(() => {});
+        }
+      });
+    });
 
     const nameInp = document.getElementById('inp-online-name');
     if (nameInp) {
@@ -1412,7 +1719,16 @@ const GameUI = (() => {
     if (saveWsBtn) {
       saveWsBtn.addEventListener('click', () => {
         SoundFX.playSoftClick();
-        NetClient.setCustomWsUrl(setupState.wsEndpointInput);
+        const res = NetClient.setCustomWsUrl(setupState.wsEndpointInput);
+        if (res && res.ok && !res.cleared) {
+          setupState.wsEndpointInput = res.wsUrl || setupState.wsEndpointInput;
+          setupState.wsSavedNotice = true;
+          NetClient.connectLobby(typeof I18N !== 'undefined' ? I18N.getLocale() : 'zh-Hant').catch(() => {});
+          setTimeout(() => {
+            setupState.wsSavedNotice = false;
+            if (currentScreen === 'setup') renderSetup();
+          }, 2200);
+        }
         renderSetup();
       });
     }
@@ -1431,6 +1747,51 @@ const GameUI = (() => {
         SoundFX.playSoftClick();
         NetClient.createRoom({
           playerName: setupState.onlineName,
+          maxPlayers: setupState.onlineMaxPlayers,
+          isPublic: false,
+          lang: typeof I18N !== 'undefined' ? I18N.getLocale() : 'zh-Hant',
+        }).catch(() => {});
+      });
+    }
+
+    const createPublicBtn = document.getElementById('btn-create-public-room');
+    if (createPublicBtn) {
+      createPublicBtn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        NetClient.createRoom({
+          playerName: setupState.onlineName,
+          maxPlayers: setupState.onlineMaxPlayers,
+          isPublic: true,
+          lang: typeof I18N !== 'undefined' ? I18N.getLocale() : 'zh-Hant',
+        }).catch(() => {});
+      });
+    }
+
+    const refreshPubBtn = document.getElementById('btn-refresh-public-rooms');
+    if (refreshPubBtn) {
+      refreshPubBtn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        NetClient.refreshPublicRooms(typeof I18N !== 'undefined' ? I18N.getLocale() : 'zh-Hant').catch(() => {});
+      });
+    }
+
+    appEl.querySelectorAll('[data-join-public-code]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        NetClient.joinRoom({
+          roomCode: btn.dataset.joinPublicCode,
+          playerName: setupState.onlineName,
+        }).catch(() => {});
+      });
+    });
+
+    const quickMatchBtn = document.getElementById('btn-quick-match');
+    if (quickMatchBtn) {
+      quickMatchBtn.addEventListener('click', () => {
+        SoundFX.playSoftClick();
+        NetClient.quickMatch({
+          playerName: setupState.onlineName,
+          lang: typeof I18N !== 'undefined' ? I18N.getLocale() : 'zh-Hant',
           maxPlayers: setupState.onlineMaxPlayers,
         }).catch(() => {});
       });
@@ -1483,8 +1844,8 @@ const GameUI = (() => {
       copyLinkBtn.addEventListener('click', () => {
         const code = NetClient.getRoomCode();
         if (code) {
-          const shareUrl = `${window.location.origin}${window.location.pathname}?room=${code}`;
-          if (navigator.clipboard) navigator.clipboard.writeText(shareUrl).catch(() => {});
+          const shareUrl = NetClient.buildInviteLink(code);
+          if (shareUrl && navigator.clipboard) navigator.clipboard.writeText(shareUrl).catch(() => {});
         }
         setupState.copiedMsg = 'link';
         renderSetup();
@@ -1499,6 +1860,7 @@ const GameUI = (() => {
     if (leaveBtn) {
       leaveBtn.addEventListener('click', () => {
         SoundFX.playSoftClick();
+        stopQuickMatchTimer();
         NetClient.leaveRoom();
         renderSetup();
       });
@@ -1523,6 +1885,7 @@ const GameUI = (() => {
       startOnlineBtn.addEventListener('click', () => {
         SoundFX.playLanternIgnite();
         SoundFX.clearAllDucking();
+        stopQuickMatchTimer();
         uiState.codexCategory = null;
         closeGameManual();
         NetClient.startMatch();
@@ -5858,6 +6221,7 @@ const GameUI = (() => {
   if (typeof I18N !== 'undefined' && I18N.subscribe) {
     I18N.subscribe(() => {
       setupState.names = setupState.names.map((name) => I18N.localizeDefaultName(name));
+      setupState.onlineName = I18N.localizeDefaultName(setupState.onlineName);
       if (typeof GameEngine.syncLocalizedNames === 'function') {
         GameEngine.syncLocalizedNames();
       }
@@ -5882,15 +6246,15 @@ const GameUI = (() => {
     });
   }
 
-  // 訂閱線上 6 碼房間狀態變更：即時同步大廳成員、斷線重連狀態與自動切換進牌桌
+  // 訂閱線上房間與公開大廳狀態變更：即時同步大廳成員、公開房清單、斷線重連與自動切入牌桌
   if (typeof NetClient !== 'undefined' && NetClient.subscribe) {
     NetClient.subscribe((netSnap) => {
       if (netSnap.inMatch && GameEngine.getState()) {
+        stopQuickMatchTimer();
         if (currentScreen !== 'game') {
           currentScreen = 'game';
           renderGame(GameEngine.getState());
         } else {
-          // 僅更新頂列連線狀態點，避免打斷操作
           const pill = document.getElementById('btn-topbar-room-pill');
           if (pill) {
             const dot = pill.querySelector('.net-dot');
@@ -5900,6 +6264,17 @@ const GameUI = (() => {
         return;
       }
       if (currentScreen === 'setup' && setupState.mode === 'online') {
+        const activeId = document.activeElement ? document.activeElement.id : '';
+        const isTypingInput =
+          activeId === 'inp-online-name' || activeId === 'inp-join-code' || activeId === 'inp-ws-url';
+        if (isTypingInput && !netSnap.roomCode) {
+          // 玩家正在輸入文字時僅局部刷新公開房徽章與連線點，避免中斷打字焦點
+          const pubCountEl = document.getElementById('online-public-tab-count');
+          if (pubCountEl) pubCountEl.textContent = String((netSnap.publicRooms || []).length);
+          const wsDotEl = document.querySelector('.online-ws-status .net-dot');
+          if (wsDotEl) wsDotEl.className = `net-dot status-${netSnap.status}`;
+          return;
+        }
         renderSetup();
       }
     });
@@ -5909,19 +6284,21 @@ const GameUI = (() => {
   GameEngine.subscribe(renderGame);
   preloadAllCardImages();
 
-  // 啟動時檢查：1) 邀請連結 ?room=XXXXXX → 直達線上大廳；2) 已儲存 seatToken → 自動斷線重連恢復席位
+  // 啟動時檢查：1) 邀請連結 ?room=XXXXXX → 直達線上私人開房並自動填入房號；2) 已儲存 seatToken 且有有效後端 → 自動斷線重連
   const initNetSnap = typeof NetClient !== 'undefined' ? NetClient.getSnapshot() : null;
   if (initNetSnap && initNetSnap.inviteCodeFromUrl) {
     setupState.mode = 'online';
+    setupState.onlineSubTab = 'private';
     setupState.joinCodeInput = initNetSnap.inviteCodeFromUrl;
     renderSetup();
     if (
+      !initNetSnap.needsServerUrl &&
       initNetSnap.savedSession &&
       initNetSnap.savedSession.roomCode === initNetSnap.inviteCodeFromUrl
     ) {
       NetClient.reconnectSavedSession(initNetSnap.savedSession).catch(() => {});
     }
-  } else if (initNetSnap && initNetSnap.savedSession) {
+  } else if (initNetSnap && initNetSnap.savedSession && !initNetSnap.needsServerUrl) {
     setupState.mode = 'online';
     renderSetup();
     NetClient.reconnectSavedSession(initNetSnap.savedSession).catch(() => {});

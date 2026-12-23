@@ -536,3 +536,25 @@ const CARD_DEFS = {
 };
 
 const PLAYER_COLORS = ['#c59b5f', '#7fa1b5', '#b56c65', '#7e9f7c'];
+
+if (typeof module !== 'undefined' && module.exports) {
+  const exportedDefs = {
+    SCENE_IMAGES,
+    CARD_IMAGE_LOCALE_PATHS,
+    UI_ASSET_IMAGES,
+    LOCATION_IMAGES,
+    CARD_IMAGES,
+    LOCATION_DEFS,
+    LOCATION_ORDER,
+    ROLE_DEFS,
+    IDENTITY_POOL,
+    STAGE_DEFS,
+    ENDING_DEFS,
+    CARD_DEFS,
+    PLAYER_COLORS,
+  };
+  if (typeof globalThis !== 'undefined') {
+    Object.assign(globalThis, exportedDefs);
+  }
+  module.exports = exportedDefs;
+}
